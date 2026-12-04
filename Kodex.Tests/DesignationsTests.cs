@@ -1,0 +1,35 @@
+using Kodex.Library;
+
+namespace Kodex.Tests;
+
+public sealed class DesignationsTests
+{
+    [Theory]
+    [InlineData("ГОСТ 26633-2015 Бетоны тяжёлые", "ГОСТ 26633-2015")]
+    [InlineData("ГОСТ Р 52085-2003 Опалубка", "ГОСТ Р 52085-2003")]
+    [InlineData("ГОСТ ISO 6892-1-2015 Металлы", "ГОСТ ISO 6892-1-2015")]
+    [InlineData("ISO 9001:2015 Quality", "ISO 9001:2015")]
+    [InlineData("EN 1992-1-1:2004 Eurocode 2", "EN 1992-1-1:2004")]
+    [InlineData("СНиП 2.01.07-85 Нагрузки", "СНиП 2.01.07-85")]
+    [InlineData("СП 63.13330.2018 Бетонные конструкции", "СП 63.13330.2018")]
+    [InlineData("СТО-КЖ-04 Армирование колонн", "СТО-КЖ-04")]
+    [InlineData("СТО 12345678-001-2020 Стандарт организации", "СТО 12345678-001-2020")]
+    [InlineData("СП РК 2.02-101-2022 Пожарная безопасность", "СП РК 2.02-101-2022")]
+    [InlineData("Пояснительная записка", null)]
+    // Ported from Kaska.Cloud.
+    [InlineData("CП РК EN 1992-1-1:2004/2011 Проектирование", "CП РК EN 1992-1-1:2004/2011")]
+    [InlineData("СНиП РК 3.02-43-2007* Здания", "СНиП РК 3.02-43-2007")]
+    [InlineData("ТКСН РК 1.2-3-2020 Карта", "ТКСН РК 1.2-3-2020")]
+    [InlineData("Об утверждении Правил", null)]
+    public void Parse_finds_the_designation_at_the_start(string title, string? expected) =>
+        Assert.Equal(expected, Designations.Parse(title));
+
+    [Fact]
+    public void Key_folds_latin_lookalikes_and_spaces()
+    {
+        Assert.Equal(Designations.Key("сп рк 2.02-101-2022"), Designations.Key("CП РК 2.02-101-2022"));
+        Assert.Equal("сп-рк-2.02-101-2022", Designations.Key("CП  РК 2.02-101-2022"));
+        Assert.Equal(Designations.Key("ст рк 1-2020"), Designations.Key("CT PK 1–2020"));
+        Assert.Equal(Designations.Key("СП РК 2.02-101-2022"), Designations.Key("СП РК 2.02 - 101 – 2022"));
+    }
+}
