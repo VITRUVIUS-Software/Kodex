@@ -53,35 +53,32 @@ public static class NormsEndpoints
         {
             return NotFound();
         }
-        // Between scans the file may be gone already: the index says it is there, the disk does not.
         var path = Path.Combine(configuration.GetValue("Kodex:Library", "/library")!, document.Path);
-        if (!File.Exists(path))
-        {
-            return FileMissing();
-        }
         var name = FileName(document);
         if (!contentTypes.TryGetContentType(name, out var contentType))
         {
             contentType = "application/octet-stream";
         }
-        if (document.Entry is null)
-        {
-            return Results.File(path, contentType, name, enableRangeProcessing: true);
-        }
-        // An entry is unpacked on the fly (the library is read-only); the archive stays open until the response is sent.
-        ZipArchive archive;
+        // Between scans the file may be gone already, or held by a copy in progress: the index says it is there, the disk does not.
         try
         {
-            archive = ZipFile.OpenRead(path);
+            if (document.Entry is null)
+            {
+                var stream = File.OpenRead(path);
+                return Results.Stream(stream, contentType, name, File.GetLastWriteTimeUtc(path), enableRangeProcessing: true);
+            }
+            // An entry is unpacked on the fly (the library is read-only); the archive stays open until the response is sent.
+            var archive = ZipFile.OpenRead(path);
+            http.Response.RegisterForDispose(archive);
+            // The declared size can lie, as in the scanner: stop at what it promised, and never past the scanner's limit.
+            return archive.GetEntry(document.Entry) is { } entry
+                ? Results.Stream(new LimitedStream(entry.Open(), Math.Min(entry.Length, LibraryScanner.MaxArchiveBytes)), contentType, name)
+                : FileMissing();
         }
-        catch (InvalidDataException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return FileMissing();
         }
-        http.Response.RegisterForDispose(archive);
-        return archive.GetEntry(document.Entry) is { } entry
-            ? Results.Stream(entry.Open(), contentType, name)
-            : FileMissing();
     }
 
     private static async Task<IResult> PageAsync(string id, int page, KodexDbContext database, CancellationToken cancellationToken)

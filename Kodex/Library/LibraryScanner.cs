@@ -16,7 +16,7 @@ public sealed class LibraryScanner
 
     private const int PagesPerStatement = 100;
     private const int MaxArchiveEntries = 1000;
-    private const long MaxArchiveBytes = 200_000_000;
+    internal const long MaxArchiveBytes = 200_000_000;
 
     // The designation weighs most, then the title, then the text: a hit in the name ranks above a hit in the body.
     private const string Named = "setweight(to_tsvector('russian', coalesce(@designation::text, '')), 'A') || setweight(to_tsvector('russian', @title), 'B')";
@@ -337,7 +337,7 @@ public sealed class LibraryScanner
     private static DateTimeOffset Stamp(DateTime utc) => new(utc.Ticks - utc.Ticks % 10, TimeSpan.Zero);
 }
 
-/// <summary>Takes at most <c>limit</c> bytes and fails after that.</summary>
+/// <summary>Passes at most <c>limit</c> bytes, written or read, and fails after that.</summary>
 internal sealed class LimitedStream : Stream
 {
     private readonly Stream inner;
@@ -349,11 +349,11 @@ internal sealed class LimitedStream : Stream
         this.left = limit;
     }
 
-    public override bool CanRead => false;
+    public override bool CanRead => this.inner.CanRead;
 
     public override bool CanSeek => false;
 
-    public override bool CanWrite => true;
+    public override bool CanWrite => this.inner.CanWrite;
 
     public override long Length => throw new NotSupportedException();
 
@@ -365,7 +365,24 @@ internal sealed class LimitedStream : Stream
 
     public override void Flush() => this.inner.Flush();
 
-    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override int Read(byte[] buffer, int offset, int count) => this.Read(buffer.AsSpan(offset, count));
+
+    public override int Read(Span<byte> buffer)
+    {
+        var read = this.inner.Read(buffer);
+        this.Take(read);
+        return read;
+    }
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        var read = await this.inner.ReadAsync(buffer, cancellationToken);
+        this.Take(read);
+        return read;
+    }
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        this.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
 
@@ -383,6 +400,15 @@ internal sealed class LimitedStream : Stream
     {
         this.Take(buffer.Length);
         return this.inner.WriteAsync(buffer, cancellationToken);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            this.inner.Dispose();
+        }
+        base.Dispose(disposing);
     }
 
     private void Take(int count)
