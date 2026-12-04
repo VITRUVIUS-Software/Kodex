@@ -63,6 +63,11 @@ export class Session {
     return 'ok';
   }
 
+  /** The stored key was replaced on the service (an administrator got a new one for themselves): the old one no longer works. */
+  replaceKey(key: string): void {
+    localStorage.setItem(KEY, key);
+  }
+
   signOut(): void {
     localStorage.removeItem(KEY);
     this._me.set(null);

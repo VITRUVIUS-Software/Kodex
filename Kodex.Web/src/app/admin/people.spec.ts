@@ -1,10 +1,10 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { AdminPerson, Info, Me, Settings } from '../api';
-import { Session } from '../session';
+import { Session, authInterceptor } from '../session';
 import { People } from './people';
 
 const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: true };
@@ -23,9 +23,16 @@ describe('People page', () => {
   let people: AdminPerson[];
   let settings: Settings;
   let sso: boolean;
+  /** The list is refused (the service or the network is down). */
+  let listFails: boolean;
+  /** The `Authorization` of every request for the list. */
+  let auth: (string | null)[];
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 4, 12, 0) }); // «сейчас» is the moment of `lastSeenAt`, whatever the real time
     localStorage.clear();
+    listFails = false;
+    auth = [];
     window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as never;
     people = [
       person('k1', 'Калиева А.', { note: 'отдел КЖ' }),
@@ -36,18 +43,23 @@ describe('People page', () => {
     settings = { name: 'Нормы', anonymousRead: false, ssoAccess: 'list', scanMinutes: 10 };
     sso = true;
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([{ path: 'admin/people', component: People }, { path: 'elsewhere', children: [] }])],
+      providers: [provideHttpClient(withInterceptors([authInterceptor])), provideHttpClientTesting(), provideRouter([{ path: 'admin/people', component: People }, { path: 'elsewhere', children: [] }])],
     });
     http = TestBed.inject(HttpTestingController);
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     document.body.querySelectorAll('.p-dialog-mask, .p-confirmpopup').forEach((e) => e.remove());
     http.verify();
   });
 
   function respond(r: TestRequest): void {
-    if (r.request.url === '/api/admin/people') r.flush(structuredClone(people));
+    if (r.request.url === '/api/admin/people') {
+      auth.push(r.request.headers.get('Authorization'));
+      if (listFails) r.flush({}, { status: 500, statusText: '' });
+      else r.flush(structuredClone(people));
+    }
     else if (r.request.url === '/api/admin/settings') r.flush(structuredClone(settings));
     else throw new Error('unexpected ' + r.request.url);
   }
@@ -82,6 +94,13 @@ describe('People page', () => {
   const row = (name: string) => rows().find((r) => r.textContent?.includes(name))!;
   const popup = () => document.body.querySelector('.p-confirmpopup') as HTMLElement;
   const dialog = () => document.body.querySelector('.p-dialog') as HTMLElement;
+
+  /** «Новый ключ» of a person, and the yes to the question. */
+  async function renew(name: string) {
+    await click(button('Новый ключ', row(name)));
+    http.expectNone((r) => r.method === 'POST');
+    await click(button('Выдать', popup()));
+  }
 
   async function click(el: HTMLElement | undefined) {
     expect(el).toBeTruthy();
@@ -252,7 +271,7 @@ describe('People page', () => {
 
     it('makes a new key and says the old one is revoked', async () => {
       await open();
-      await click(button('Новый ключ', row('Калиева')));
+      await renew('Калиева');
       const post = http.expectOne((r) => r.method === 'POST' && r.url === '/api/admin/people/k1/key');
       post.flush({ key });
       await settle();
@@ -261,9 +280,67 @@ describe('People page', () => {
       expect(banner()!.querySelector('.mono')?.textContent).toBe(key);
     });
 
-    it('copies the key through the clipboard helper and says so', async () => {
+    it('asks before it replaces a key that works, and does nothing when told not to', async () => {
       await open();
       await click(button('Новый ключ', row('Калиева')));
+      expect(text(popup())).toContain('Выдать новый ключ «Калиева А.»?');
+      expect(text(popup())).toContain('Старый ключ перестанет работать сразу — и в браузере, и в Kaska Studio.');
+      await click(button('Отмена', popup()));
+      http.expectNone((r) => r.method === 'POST');
+      expect(banner()).toBeNull();
+    });
+
+    it('shows a new key even when the list cannot be read afterwards', async () => {
+      await open();
+      listFails = true;
+      await renew('Калиева');
+      http.expectOne((r) => r.method === 'POST').flush({ key });
+      await settle();
+      expect(banner()!.querySelector('.mono')?.textContent).toBe(key);
+      expect(page.querySelector('[role=alert]')?.textContent).toContain('Не получилось');
+    });
+
+    it('shows the key of a person just added even when the list cannot be read afterwards', async () => {
+      await open();
+      await click(button('Добавить человека'));
+      type(dialog().querySelector('input')!, 'Омаров Б.');
+      await settle();
+      listFails = true;
+      await click(button('Добавить', dialog()));
+      http.expectOne((r) => r.method === 'POST').flush({ id: 'o1', key }, { status: 201, statusText: '' });
+      await settle();
+      expect(dialog()).toBeNull();
+      expect(banner()!.querySelector('.mono')?.textContent).toBe(key);
+    });
+
+    it('adds once however many times the button is pressed', async () => {
+      await open();
+      await click(button('Добавить человека'));
+      type(dialog().querySelector('input')!, 'Омаров Б.');
+      await settle();
+      const add = button('Добавить', dialog())!;
+      add.click();
+      add.click();
+      http.expectOne((r) => r.method === 'POST');
+      http.verify();
+      http.match((r) => r.method === 'POST').forEach((r) => r.flush({ id: 'o1', key }, { status: 201, statusText: '' }));
+    });
+
+    it('keeps the admin signed in when the key is their own: the stored key is the new one before the list is read again', async () => {
+      await open();
+      expect(button('Отозвать', row('Нурланов'))).toBeUndefined(); // it would sign the admin out for good
+      auth = [];
+      await renew('Нурланов');
+      http.expectOne((r) => r.method === 'POST' && r.url === '/api/admin/people/a1/key').flush({ key });
+      await settle();
+      expect(localStorage.getItem('kodex.key')).toBe(key);
+      expect(auth).toEqual([`Bearer ${key}`]);
+      expect(banner()!.querySelector('.mono')?.textContent).toBe(key);
+    });
+
+    it('copies the key through the clipboard helper and says so', async () => {
+      await open();
+      await renew('Калиева');
       http.expectOne((r) => r.method === 'POST').flush({ key });
       await settle();
       await click(button('Копировать', banner()!));
@@ -273,7 +350,7 @@ describe('People page', () => {
 
     it('lives in the page only: not stored, gone when the page is left, not back when it is opened again', async () => {
       await open();
-      await click(button('Новый ключ', row('Калиева')));
+      await renew('Калиева');
       http.expectOne((r) => r.method === 'POST').flush({ key });
       await settle();
       expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(key);

@@ -23,6 +23,7 @@ export class AdminPacks {
   protected readonly naming = signal(false);
   protected readonly name = signal('');
   protected readonly dialogProblem = signal('');
+  protected readonly busy = signal(false);
   protected readonly plural = plural;
 
   constructor() {
@@ -39,17 +40,22 @@ export class AdminPacks {
   protected start(): void {
     this.name.set('');
     this.dialogProblem.set('');
+    this.busy.set(false);
     this.naming.set(true);
   }
 
   protected create(): void {
     const name = this.name().trim();
-    if (!name) return;
+    if (!name || this.busy()) return;
     this.dialogProblem.set('');
+    this.busy.set(true);
     this.api.addPack({ name, visibility: 'everyone' }).subscribe({
       // Documents are put in a pack in the reader: go there.
       next: (made) => void this.router.navigate(['/packs', made.id]),
-      error: (e) => this.dialogProblem.set(errorText(e)),
+      error: (e) => {
+        this.busy.set(false);
+        this.dialogProblem.set(errorText(e));
+      },
     });
   }
 }

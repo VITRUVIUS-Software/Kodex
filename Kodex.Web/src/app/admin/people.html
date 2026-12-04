@@ -82,11 +82,11 @@
           @if (!p.admitted) {
             <button type="button" class="btn primary small" (click)="update(p, { admitted: true })">Пустить</button>
           }
-          <button type="button" class="link" (click)="renew(p)">Новый ключ</button>
-          @if (p.keyHint) {
+          <button type="button" class="link" (click)="renew(p, $event)">Новый ключ</button>
+          @if (p.keyHint && !isMe(p)) {
             <button type="button" class="link bad" (click)="revoke(p, $event)">Отозвать</button>
           }
-          @if (p.id !== session.me()?.id) {
+          @if (!isMe(p)) {
             <button type="button" class="link" (click)="update(p, { admin: !p.admin })">{{ p.admin ? 'Снять админа' : 'Сделать админом' }}</button>
             <button type="button" class="link" (click)="remove(p, $event)">Убрать</button>
           }
@@ -105,7 +105,7 @@
         <p class="bad" role="alert">{{ dialogProblem() }}</p>
       }
       <div class="actions">
-        <button type="submit" class="btn primary" [disabled]="!name().trim()">Добавить</button>
+        <button type="submit" class="btn primary" [disabled]="!name().trim() || busy()">Добавить</button>
         <button type="button" class="btn" (click)="adding.set(false)">Отмена</button>
       </div>
     </form>

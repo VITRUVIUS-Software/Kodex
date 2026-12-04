@@ -9,6 +9,8 @@ import { StatePage } from './state';
 
 const info: Info = { name: 'Нормы ТОО «Север-Проект»', version: '1.0.3', documents: 3, anonymousRead: false, sso: false };
 
+const NOW = new Date(2026, 11, 4, 12, 0);
+
 /** A moment on a day counted from today, so «вчера» stays yesterday whenever the tests run. */
 const at = (days: number, h: number, m: number) => {
   const now = new Date();
@@ -46,6 +48,7 @@ describe('State page', () => {
   let problems: Problem[];
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW }); // «сегодня» and «вчера» do not depend on when the tests run
     state = idle();
     problems = sample;
     configure();
@@ -229,8 +232,10 @@ describe('State page', () => {
   });
 
   describe('polling', () => {
-    it('looks every 3 seconds while a scan runs and every 30 when not, reads the list again when a scan ends, and stops with the page', async () => {
-      vi.useFakeTimers();
+    /** The page opened under fake timers; `ask` moves the clock and takes the requests for the state made meanwhile. */
+    async function start() {
+      vi.useRealTimers();
+      vi.useFakeTimers({ now: NOW });
       const loaded = TestBed.inject(Session).load();
       http.expectOne('/api/info').flush(info);
       await vi.advanceTimersByTimeAsync(0);
@@ -239,10 +244,14 @@ describe('State page', () => {
       const shown = harness.navigateByUrl('/admin/state');
       await vi.advanceTimersByTimeAsync(0);
       await shown;
-      const ask = async (ms: number) => {
+      return async (ms: number) => {
         await vi.advanceTimersByTimeAsync(ms);
         return http.match('/api/admin/state');
       };
+    }
+
+    it('looks every 3 seconds while a scan runs and every 30 when not, reads the list again when a scan ends, and stops with the page', async () => {
+      const ask = await start();
       const over = { ...idle(), scan: { ...idle().scan, finishedAt: at(0, 10, 0) } };
 
       http.expectOne('/api/admin/state').flush(running());
@@ -260,6 +269,23 @@ describe('State page', () => {
       http.expectNone('/api/admin/problems'); // nothing new
       harness.fixture.destroy(); // the page is gone
       expect(await ask(120000)).toHaveLength(0);
+    });
+
+    it('says so when the service does not answer, keeps what it showed, and goes on asking', async () => {
+      const ask = await start();
+      http.expectOne('/api/admin/state').flush(idle());
+      http.expectOne('/api/admin/problems').flush(problems);
+      const [failing] = await ask(30000);
+      failing.flush({}, { status: 500, statusText: '' });
+      harness.detectChanges();
+      page = harness.routeNativeElement as HTMLElement;
+      expect(page.querySelector('[role=alert]')?.textContent).toContain('Не получилось');
+      expect(text()).toContain('Обход не идёт'); // the last answer stays
+      expect(await ask(29999)).toHaveLength(0);
+      const [again] = await ask(1);
+      again.flush(idle());
+      harness.detectChanges();
+      expect(page.querySelector('[role=alert]')).toBeNull(); // the answer came: the message goes
     });
   });
 });
