@@ -31,6 +31,7 @@ public sealed class LibraryScanner
     private readonly ScanState state;
     private readonly TimeProvider time;
     private readonly string library;
+    private readonly ILogger<LibraryScanner> logger;
 
     // One scan per instance (the scanner is scoped): the rows by identity, those the folder still has, and the counts.
     private readonly Dictionary<(string Path, string? Entry), Document> rows = [];
@@ -40,8 +41,9 @@ public sealed class LibraryScanner
     private int scans;
     private int unsupported;
 
-    public LibraryScanner(KodexDbContext database, ScanState state, TimeProvider time, IConfiguration configuration)
+    public LibraryScanner(KodexDbContext database, ScanState state, TimeProvider time, IConfiguration configuration, ILogger<LibraryScanner> logger)
     {
+        this.logger = logger;
         this.database = database;
         this.state = state;
         this.time = time;
@@ -101,7 +103,7 @@ public sealed class LibraryScanner
     // Documents only: catalogue (_meta) and sidecar JSONs describe them, and the catalogue may say a file is skipped (price collections).
     private List<(string Path, string Relative, FileMetadata Meta)> Files()
     {
-        var metadata = SourceMetadata.Load(this.library);
+        var metadata = SourceMetadata.Load(this.library, this.logger);
         return Directory.EnumerateFiles(this.library, "*", new EnumerationOptions { RecurseSubdirectories = true })
             .Select(path => (Path: path, Relative: Path.GetRelativePath(this.library, path).Replace('\\', '/')))
             .Where(file => !file.Relative.Split('/').Contains("_meta") && !file.Relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
@@ -324,8 +326,6 @@ public sealed class LibraryScanner
         await transaction.CommitAsync(cancellationToken);
         this.database.ChangeTracker.Clear();
     }
-
-
 
     private static async Task<string> HashAsync(string path, CancellationToken cancellationToken)
     {

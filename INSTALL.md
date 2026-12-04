@@ -81,7 +81,7 @@ In the answer, `counts` shows how many documents were read (`indexed`), how many
   Пожарная безопасность/СП РК 2.02-101-2022 Пожарная безопасность зданий и сооружений.docx
   ```
 
-  Kodex finds the designation at the start of the name itself: ГОСТ, ГОСТ Р, СТ РК, СП, СП РК, СН РК, СНиП, ISO, EN, СТО and others.
+  Kodex finds the designation at the start of the name itself: ГОСТ, ГОСТ Р, СТ РК, СП, СП РК, СН РК, СНиП, ISO, EN, СТО and others. The title is the rest of the name after the designation.
 
 - If the file name cannot be changed, put a description next to it: a JSON file with the same name plus `.json`:
 

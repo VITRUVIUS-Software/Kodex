@@ -108,7 +108,7 @@ public sealed class ExtractionTests : IDisposable
 
         var named = metadata.For(stray);
         Assert.Equal("СН РК 3.04-11-2013", named.Designation);
-        Assert.Equal("СН РК 3.04-11-2013 Заголовок", named.Title);
+        Assert.Equal("Заголовок", named.Title);
         Assert.Equal("МЧС", named.Section);
 
         var meta = metadata.For(sidecar);
@@ -134,7 +134,34 @@ public sealed class ExtractionTests : IDisposable
 
         var meta = SourceMetadata.Load(this.folder.Path).For(path);
         Assert.Equal("СТ РК 1-2020", meta.Designation);
-        Assert.Equal("СТ РК 1-2020 Название", meta.Title);
+        Assert.Equal("Название", meta.Title);
         Assert.Equal("Материалы", meta.Section);
+    }
+
+    [Fact]
+    public void The_title_from_a_name_does_not_repeat_the_designation()
+    {
+        var only = this.Put(Path.Combine("МЧС", "ГОСТ 26633-2015.pdf"), LibraryFolder.Pdf("x"));
+        var dashed = this.Put(Path.Combine("МЧС", "ГОСТ 1-2000 — Бетоны тяжёлые.pdf"), LibraryFolder.Pdf("x"));
+        this.folder.Add(LibraryFolder.Sp, 10, 9, "СП РК 9.09-1-2020", "", "009 СП РК 9.09-1-2020 Без названия в каталоге.pdf", LibraryFolder.Pdf("x"));
+        this.folder.Seal();
+        var metadata = SourceMetadata.Load(this.folder.Path);
+
+        Assert.Equal("ГОСТ 26633-2015", metadata.For(only).Title);
+        Assert.Equal("Бетоны тяжёлые", metadata.For(dashed).Title);
+        Assert.Equal("Без названия в каталоге", metadata.For(Path.Combine(this.folder.Path, LibraryFolder.Sp, "009 СП РК 9.09-1-2020 Без названия в каталоге.pdf")).Title);
+    }
+
+    [Fact]
+    public void A_damaged_catalogue_is_ignored_and_names_give_the_metadata()
+    {
+        var path = this.Put(Path.Combine("МЧС", "ГОСТ 1-2000 Огнестойкость.pdf"), LibraryFolder.Pdf("x"));
+        this.Put(Path.Combine("_meta", "manifest.json"), "[{\"g\": "u8.ToArray());
+        this.Put(Path.Combine("_meta", "get.json"), "not json"u8.ToArray());
+
+        var meta = SourceMetadata.Load(this.folder.Path).For(path);
+
+        Assert.Equal("ГОСТ 1-2000", meta.Designation);
+        Assert.Equal("Огнестойкость", meta.Title);
     }
 }

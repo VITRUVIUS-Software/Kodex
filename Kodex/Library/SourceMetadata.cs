@@ -25,7 +25,22 @@ public sealed partial class SourceMetadata
         this.folder = folder;
     }
 
-    public static SourceMetadata Load(string folder)
+    /// <summary>A damaged catalogue is logged and ignored: the files are still read, named by their file names.</summary>
+    public static SourceMetadata Load(string folder, ILogger? logger = null)
+    {
+        try
+        {
+            return Read(folder);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            // Only our corpus has _meta; failing every scan for it would stop the whole library.
+            logger?.LogWarning(e, "The catalogue in _meta could not be read and is ignored");
+            return new SourceMetadata(folder);
+        }
+    }
+
+    private static SourceMetadata Read(string folder)
     {
         var metadata = new SourceMetadata(folder);
         var manifest = Path.Combine(folder, "_meta", "manifest.json");
@@ -80,8 +95,9 @@ public sealed partial class SourceMetadata
                 var (name, rows) = this.groups[entry.Group];
                 if (rows.TryGetValue(entry.Number, out var row))
                 {
-                    var title = row.Title != "" ? row.Title : TitleFromName(stem);
-                    return new FileMetadata(Designations.Parse(row.Code) ?? Designations.Parse(row.Title) ?? Designations.Parse(TitleFromName(stem)), title, name, entry.Url);
+                    var designation = Designations.Parse(row.Code) ?? Designations.Parse(row.Title) ?? Designations.Parse(TitleFromName(stem));
+                    var title = row.Title != "" ? row.Title : Rest(TitleFromName(stem), designation);
+                    return new FileMetadata(designation, title, name, entry.Url);
                 }
             }
         }
@@ -92,8 +108,15 @@ public sealed partial class SourceMetadata
         }
         var named = TitleFromName(stem);
         var sidecar = ReadSidecar(path, stem);
-        return new FileMetadata(sidecar?.Designation ?? Designations.Parse(named), sidecar?.Title ?? named, sidecar?.Section ?? section, null);
+        var found = sidecar?.Designation ?? Designations.Parse(named);
+        return new FileMetadata(found, sidecar?.Title ?? Rest(named, found), sidecar?.Section ?? section, null);
     }
+
+    // "ГОСТ 26633-2015 Бетоны тяжёлые" -> "Бетоны тяжёлые": the title is what follows the designation, as in the catalogue,
+    // so a client showing "designation — title" does not repeat it. A name that is only a designation stays whole.
+    private static string Rest(string name, string? designation) =>
+        designation is not null && name.StartsWith(designation, StringComparison.Ordinal)
+        && name[designation.Length..].Trim(' ', '.', ',', '-', '–', '—') is { Length: > 0 } rest ? rest : name;
 
     // A JSON next to the file (<file name>.json or <stem>.json) or in its _meta (<stem>.json, or <id>.json for "001 <id> title").
     private static (string? Designation, string? Title, string? Section)? ReadSidecar(string path, string stem)
