@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Kodex.Tests/Kodex.Tests.csproj" />
+  <Project Path="Kodex/Kodex.csproj" />
+</Solution>
