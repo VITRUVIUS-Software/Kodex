@@ -72,6 +72,7 @@
         </div>
       }
 
+      <div class="scroll">
       <div class="sheet">
         <div class="sheet-head mono"><span>{{ d.designation }}</span><span>{{ d.status === 'indexed' ? n() : '' }}</span></div>
         @if (d.status !== 'indexed') {
@@ -100,6 +101,7 @@
             <button type="button" (click)="copy(sel.quote)"><i class="pi pi-copy"></i>Копировать с цитатой</button>
           </div>
         }
+      </div>
       </div>
     }
   </section>
