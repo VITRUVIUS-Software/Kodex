@@ -1,3 +1,5 @@
+using Kodex.People;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -40,22 +42,32 @@ public sealed class Settings
     public static void Forget(IMemoryCache cache) => cache.Remove(typeof(Settings));
 }
 
-/// <summary>Reading the norms: a signed-in person, or anyone while <see cref="Settings.AnonymousRead"/> is on.</summary>
+/// <summary>Reading the norms: an admitted person, or anyone while <see cref="Settings.AnonymousRead"/> is on.</summary>
 public sealed class ReaderRequirement : AuthorizationHandler<ReaderRequirement>, IAuthorizationRequirement
 {
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, ReaderRequirement requirement)
     {
-        if (context.User.Identity?.IsAuthenticated == true)
-        {
-            context.Succeed(requirement);
-            return;
-        }
-        // Not failed otherwise: an unsigned visitor then gets a challenge (401), the sign-in page, not a 403.
         // Only endpoint routing calls this, with the request as the resource; anything else is refused.
         if (context.Resource is not HttpContext http)
         {
             return;
         }
+        // A person waiting on the list is refused even when reading is open: 403 not-admitted, not anonymous reading.
+        if (context.User.PersonId() is not null)
+        {
+            if (context.User.IsAdmitted())
+            {
+                context.Succeed(requirement);
+            }
+            return;
+        }
+        // A wrong or revoked key is not anonymous: the client must learn it (401), or a revoked tab would read on unnoticed.
+        // The result is the one the authentication middleware already got; handlers keep it for the request.
+        if ((await http.AuthenticateAsync()).Failure is not null)
+        {
+            return;
+        }
+        // Not failed otherwise: an unsigned visitor then gets a challenge (401), the sign-in page, not a 403.
         var services = http.RequestServices;
         if ((await Settings.ReadAsync(services.GetRequiredService<KodexDbContext>(), services.GetRequiredService<IMemoryCache>(), http.RequestAborted)).AnonymousRead)
         {

@@ -1,4 +1,5 @@
 using Kodex.Library;
+using Kodex.People;
 using Kodex.Platform;
 using Microsoft.EntityFrameworkCore;
 
@@ -37,6 +38,15 @@ public sealed class KodexDbContext : DbContext
             // Filled by the scanner with setweight(designation, A) || setweight(title, B) || setweight(text, D).
             page.Property(p => p.Search).HasColumnType("tsvector");
             page.HasIndex(p => p.Search).HasMethod("gin");
+        });
+        modelBuilder.Entity<Person>(person =>
+        {
+            person.ToTable("people");
+            person.HasKey(p => p.Id);
+            // Every request with a key looks it up by hash; nulls (no key) do not collide.
+            person.HasIndex(p => p.KeyHash).IsUnique();
+            // One person per VITRUVIUS account: two first requests at once must not make two.
+            person.HasIndex(p => p.AccountId).IsUnique();
         });
         modelBuilder.Entity<Settings>(settings =>
         {
