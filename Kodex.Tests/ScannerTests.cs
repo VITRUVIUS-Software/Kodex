@@ -320,6 +320,7 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         var summary = await this.ScanAsync();
 
         Assert.Null(summary.Error);
+        Assert.Empty(summary.Unlisted);
         Assert.Equal(["a.pdf", name], (await this.DocumentsAsync()).Select(d => d.Path));
         Assert.All(await this.DocumentsAsync(), d => Assert.Equal("indexed", d.Status));
     }
@@ -357,6 +358,7 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
             var after = await this.DocumentsAsync();
             Assert.Null(summary.Error);
             Assert.Equal(0, summary.Missing);
+            Assert.Equal(["МЧС"], summary.Unlisted);
             Assert.Equal(["a.pdf", "c.pdf", "МЧС/b.pdf"], after.Select(d => d.Path));
             Assert.All(after, d => Assert.Equal("indexed", d.Status));
             var kept = after.Single(d => d.Path == "МЧС/b.pdf");

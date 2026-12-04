@@ -295,13 +295,14 @@ Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pa
 ```json
 {
   "scan": { "running": false, "total": 4, "done": 4, "current": null, "startedAt": "…", "finishedAt": "…", "nextAt": "…",
-            "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "error": null } },
+            "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "error": null, "unlisted": [] } },
   "counts": { "indexed": 3, "scan": 1, "unsupported": 0, "missing": 0 },
   "pages": 3, "databaseBytes": 8140467, "libraryBytes": 42962, "scanMinutes": 10
 }
 ```
 
 - `scan`: the running scan (`total`, `done`, `current` file) and the last one. `last` is null before the first scan. `last.error`: `library-unavailable` (the folder is missing, cannot be listed, or is empty while documents are indexed: nothing was changed; or it went away during the scan: what was read before stays, the rest is as it was), `scan-stopped` (the service stopped), `scan-failed` (see the log).
+- `scan.last.unlisted`: folders, relative to the library with `/` (`.` is the library itself), whose listing broke off or could not be opened in the last scan; sorted, at most 50, empty when none. Files there may be unseen: what was listed is scanned, the folder's other documents stay as they were (not missing). The usual cause is a file name longer than 255 bytes (about 127 Cyrillic letters), which Linux cannot read; the fix is to shorten it. Also a folder the service may not read.
 - `scan.nextAt`: when the timer scans next (it waits `scanMinutes` after its own scan ends; a manual scan does not move it); null while the timer is off.
 - `counts`: documents by status.
 - `libraryBytes`: the size of the files in the library (a ZIP counted once).

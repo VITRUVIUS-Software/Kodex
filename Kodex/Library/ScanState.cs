@@ -1,7 +1,13 @@
 namespace Kodex.Library;
 
 /// <summary>What a scan did. <see cref="Error"/> is set when it did nothing, e.g. <c>library-unavailable</c>.</summary>
-public sealed record ScanSummary(int Indexed, int Unchanged, int Scans, int Unsupported, int Missing, string? Error);
+public sealed record ScanSummary(int Indexed, int Unchanged, int Scans, int Unsupported, int Missing, string? Error)
+{
+    public const int MaxUnlisted = 50;
+
+    /// <summary>Folders, relative to the library ("." is the root), whose listing broke off or could not be opened: files there may be unseen. Sorted, at most <see cref="MaxUnlisted"/>.</summary>
+    public IReadOnlyList<string> Unlisted { get; init; } = [];
+}
 
 /// <summary>The scan now running, if any, and the last one. One per service: the timer and a manual scan never overlap.</summary>
 public sealed class ScanState
