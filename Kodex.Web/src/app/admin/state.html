@@ -1,0 +1,96 @@
+<kdx-admin-head title="Состояние">
+  <button type="button" class="btn" [disabled]="state()?.scan?.running" (click)="scan()"><i class="pi pi-refresh"></i>Обойти сейчас</button>
+</kdx-admin-head>
+
+@if (problem() || loadProblem()) {
+  <p class="bad" role="alert">{{ problem() || loadProblem() }}</p>
+}
+
+@if (state(); as s) {
+  <section class="panel scan">
+    @if (s.scan.running) {
+      <div class="line">
+        <b><i class="dot"></i>Идёт обход папки</b>
+        <span class="mono">{{ number(s.scan.done) }} / {{ number(s.scan.total) }} файлов</span>
+        @if (s.scan.startedAt) {
+          <span class="aside">начат {{ when(s.scan.startedAt) }}</span>
+        }
+      </div>
+      <div class="bar" role="progressbar" aria-label="Обход папки" [attr.aria-valuenow]="s.scan.done" aria-valuemin="0" [attr.aria-valuemax]="s.scan.total">
+        <i [style.width.%]="percent()"></i>
+      </div>
+      @if (s.scan.current) {
+        <p class="now">Сейчас: <span class="mono current">/library/{{ s.scan.current }}</span></p>
+      }
+    } @else {
+      <div class="line">
+        <b>Обход не идёт</b>
+        <span class="aside">Следующий: {{ s.scan.nextAt ? when(s.scan.nextAt) : 'по таймеру не назначен' }}</span>
+      </div>
+    }
+    <p class="facts">
+      <span>
+        @if (s.scan.last) {
+          Прошлый обход: {{ when(s.scan.finishedAt) }}, {{ s.scan.last.error ? failure(s.scan.last.error) : 'без ошибок' }}
+        } @else {
+          Обходов ещё не было
+        }
+      </span>
+      <span>Обход: раз в {{ s.scanMinutes }} мин</span>
+      <span>Папка: /library, только чтение</span>
+    </p>
+  </section>
+
+  <div class="tiles">
+    <div class="panel tile">
+      <span class="caps"><i class="sq ok"></i>В поиске</span>
+      <b>{{ number(s.counts.indexed) }}</b>
+      <span>{{ plural(s.counts.indexed, ['документ', 'документа', 'документов']) }}, {{ number(s.pages) }} {{ plural(s.pages, ['страница', 'страницы', 'страниц']) }}</span>
+    </div>
+    <div class="panel tile">
+      <span class="caps"><i class="sq soon"></i>Сканы</span>
+      <b>{{ number(s.counts.scan) }}</b>
+      <span>нет текстового слоя — в поиске не участвуют</span>
+    </div>
+    <div class="panel tile">
+      <span class="caps"><i class="sq overdue"></i>Не прочитаны</span>
+      <b>{{ number(s.counts.unsupported) }}</b>
+      <span>формат не поддерживается или файл повреждён</span>
+    </div>
+    <div class="panel tile">
+      <span class="caps"><i class="sq"></i>Место</span>
+      <b>{{ bytes(s.databaseBytes) }}</b>
+      <span>база; папка с документами — {{ bytes(s.libraryBytes) }}</span>
+    </div>
+  </div>
+
+  <div class="left-out">
+    <h2>Не попали в поиск</h2>
+    <div class="tabs" role="group" aria-label="Какие файлы показать">
+      @for (t of tabs; track t.id) {
+        <button type="button" [class.on]="tab() === t.id" [attr.aria-pressed]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }} {{ counts()[t.id] }}</button>
+      }
+    </div>
+    <button type="button" class="link csv" (click)="csv()">Выгрузить список CSV</button>
+  </div>
+
+  @if (shown().length) {
+    <table>
+      <thead>
+        <tr><th class="caps">Файл</th><th class="caps">Состояние</th><th class="caps">Причина</th><th class="caps">Когда</th></tr>
+      </thead>
+      <tbody>
+        @for (p of shown(); track $index) {
+          <tr>
+            <td class="mono">/library/{{ p.path }}@if (p.entry) { → {{ p.entry }}}</td>
+            <td><span class="tag" [class.soon]="p.status === 'scan'" [class.overdue]="p.status === 'unsupported'">{{ p.status === 'scan' ? 'Скан' : 'Не прочитан' }}</span></td>
+            <td>{{ reason(p.reason) }}</td>
+            <td class="when">{{ when(p.indexedAt) }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  } @else {
+    <p class="none">Таких файлов нет.</p>
+  }
+}

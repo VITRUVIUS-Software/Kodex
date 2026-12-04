@@ -1,10 +1,8 @@
 import { Routes } from '@angular/router';
-import { Placeholder } from './placeholder';
 import { Search } from './search/search';
 import { SignIn } from './sign-in/sign-in';
 import { adminGuard, personGuard, readerGuard } from './session';
 
-// The pages of the later tasks are placeholders here; each task swaps in its own component.
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'search' },
   { path: 'sign-in', component: SignIn, title: 'Вход' },
@@ -27,10 +25,10 @@ export const routes: Routes = [
     canActivate: [adminGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'state' },
-      { path: 'state', component: Placeholder, title: 'Состояние' },
-      { path: 'people', component: Placeholder, title: 'Люди и ключи' },
-      { path: 'packs', component: Placeholder, title: 'Паки для всех' },
-      { path: 'settings', component: Placeholder, title: 'Настройки' },
+      { path: 'state', loadComponent: () => import('./admin/state').then((m) => m.StatePage), title: 'Состояние' },
+      { path: 'people', loadComponent: () => import('./admin/people').then((m) => m.People), title: 'Люди и ключи' },
+      { path: 'packs', loadComponent: () => import('./admin/packs').then((m) => m.AdminPacks), title: 'Паки для всех' },
+      { path: 'settings', loadComponent: () => import('./admin/settings').then((m) => m.SettingsPage), title: 'Настройки' },
     ],
   },
   { path: '**', redirectTo: 'search' },
