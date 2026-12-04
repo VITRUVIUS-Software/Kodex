@@ -1,6 +1,6 @@
 :host { display: block; font-size: 14px; }
 
-article { margin-bottom: 12px; padding: 12px 14px; background: var(--kdx-surface); border: 1px solid var(--kdx-line); }
+article { margin-bottom: 12px; padding: 12px 14px; background: var(--kdx-surface); border: 1px solid var(--kdx-line); &.jump { cursor: pointer; &:hover { border-color: var(--kdx-ink); } } }
 
 .doc { margin-bottom: 8px; font-weight: 600; a { color: var(--kdx-ink); text-decoration: none; &:hover { text-decoration: underline; } } }
 

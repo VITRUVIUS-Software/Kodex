@@ -1,5 +1,5 @@
 import { Component, inject, input, output, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmPopup } from 'primeng/confirmpopup';
 import { Api, Mark, Visibility } from '../api';
@@ -30,6 +30,7 @@ const day = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
 export class MarkCard {
   private readonly api = inject(Api);
   private readonly confirmation = inject(ConfirmationService);
+  private readonly router = inject(Router);
 
   readonly mark = input.required<Mark>();
   /** The page being read; null when the card stands outside a document page. */
@@ -47,6 +48,18 @@ export class MarkCard {
 
   protected date(iso: string): string {
     return day.format(new Date(iso)).replace('.', '');
+  }
+
+  /** The card of another page of the document being read turns to its page when it is clicked. */
+  protected jumps(): boolean {
+    const page = this.page();
+    return page !== null && page !== this.mark().page && !this.editing();
+  }
+
+  /** A click on the card itself jumps; the links, buttons and form inside keep their own action, and so does selecting its text. */
+  protected jump(event: Event): void {
+    if (!this.jumps() || (event.target as Element).closest('a, button, form') || window.getSelection()?.toString()) return;
+    void this.router.navigate([], { queryParams: { page: this.mark().page }, queryParamsHandling: 'merge' });
   }
 
   protected edit(): void {

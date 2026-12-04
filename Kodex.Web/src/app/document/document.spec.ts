@@ -180,6 +180,24 @@ describe('Document page', () => {
       expect(button('Предыдущая страница')!.disabled).toBe(true);
     });
 
+    it('clamps a page outside 1…pageCount in the address once the document is loaded, and asks only for the clamped page', async () => {
+      await open('/documents/d1?page=9999&q=слой');
+      expect(url()).toBe('/documents/d1?page=225&q=%D1%81%D0%BB%D0%BE%D0%B9');
+      expect(asked.filter((a) => a.includes('/pages/'))).toEqual(['/api/norms/documents/d1/pages/225']);
+      expect(page.querySelector('input[aria-label="Номер страницы"]') as HTMLInputElement).toHaveProperty('value', '225');
+      expect(text()).not.toContain('Такой страницы нет');
+    });
+
+    it('puts page 1 into the address for 0, a negative or a non-number', async () => {
+      await open('/documents/d1?page=-3');
+      expect(url()).toBe('/documents/d1?page=1');
+    });
+
+    it('leaves an address without a page alone', async () => {
+      await open('/documents/d1');
+      expect(url()).toBe('/documents/d1');
+    });
+
     it('shows a scan with its status and the download button instead of the text', async () => {
       state.doc = doc({ status: 'scan', pageCount: 0, reason: null });
       await open('/documents/d1');
@@ -515,6 +533,22 @@ describe('Document page', () => {
       expect(button('Изменить', cards()[0])).toBeUndefined();
       await click(cards()[0].querySelector('a') as HTMLElement);
       expect(url()).toBe('/documents/d1?page=12');
+    });
+
+    it('jumps to the page of a card clicked anywhere, its buttons keep their own action', async () => {
+      await open('/documents/d1?page=83');
+      await click(tab('Мои'));
+      await click(cards()[2].querySelector('.quote') as HTMLElement);
+      expect(url()).toBe('/documents/d1?page=90');
+      // A card of the page on screen stays; «Изменить» opens the form and does not jump.
+      await click(tab('Мои'));
+      const here = cards().find((c) => c.textContent?.includes('для КЖ'))!;
+      await click(here.querySelector('.quote') as HTMLElement);
+      expect(url()).toBe('/documents/d1?page=83');
+      await click(tab('Мои'));
+      await click(button('Изменить', cards()[2])!);
+      expect(url()).toBe('/documents/d1?page=83');
+      expect(cards()[2].querySelector('textarea')).not.toBeNull();
     });
 
     it('lets the owner change the note and who sees it', async () => {

@@ -1,5 +1,5 @@
 @let m = mark();
-<article [class.mine]="m.mine">
+<article [class.mine]="m.mine" [class.jump]="jumps()" (click)="jump($event)">
   @if (page() === null) {
     <div class="doc">
       @if (m.document.status === 'missing') {
