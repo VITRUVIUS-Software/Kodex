@@ -12,6 +12,10 @@
   --kdx-overdue: #b42318;
   --kdx-sans: 'IBM Plex Sans', sans-serif;
   --kdx-mono: 'IBM Plex Mono', monospace;
+  --kdx-serif: 'IBM Plex Serif', serif;
+  // Reader shell: the header's height and the gap around the page; a page that fills the window subtracts both.
+  --kdx-header: 56px;
+  --kdx-gutter: 24px;
 }
 
 body {

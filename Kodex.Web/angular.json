@@ -40,6 +40,8 @@
               "@fontsource/ibm-plex-mono/latin-400.css",
               "@fontsource/ibm-plex-mono/cyrillic-500.css",
               "@fontsource/ibm-plex-mono/latin-500.css",
+              "@fontsource/ibm-plex-serif/cyrillic-400.css",
+              "@fontsource/ibm-plex-serif/latin-400.css",
               "primeicons/primeicons.css",
               "src/styles.scss"
             ],

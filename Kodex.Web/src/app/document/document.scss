@@ -1,7 +1,11 @@
-:host { display: block; }
+:host { display: block; height: calc(100vh - var(--kdx-header) - 2 * var(--kdx-gutter)); height: calc(100dvh - var(--kdx-header) - 2 * var(--kdx-gutter)); }
 
-.layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; max-width: 1440px; margin: 0 auto; }
+// Fixed panes: the shell's header and this page fill the window, each column scrolls by itself, the page text column alone grows long.
+.layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; height: 100%; max-width: 1440px; margin: 0 auto; }
 .layout.with-panel { grid-template-columns: 260px minmax(0, 1fr) 320px; }
+.layout > * { min-height: 0; overflow-y: auto; }
+.reading { display: flex; flex-direction: column; overflow-y: visible; }
+.scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
 .card {
   font-size: 14px;
@@ -43,9 +47,10 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 .sheet { position: relative; max-width: 720px; margin: 0 auto; padding: 32px 56px 48px; background: var(--kdx-surface); border: 1px solid var(--kdx-line-subtle); }
 .sheet-head { display: flex; justify-content: space-between; margin-bottom: 20px; color: var(--kdx-muted); font-size: 11px; }
-.text { font: 16px/1.65 Georgia, 'Times New Roman', serif; white-space: pre-wrap; overflow-wrap: break-word; }
-mark { padding: 2px 0; background: var(--kdx-line-subtle); box-shadow: inset 3px 0 0 var(--kdx-muted); color: inherit; }
-mark.mine { background: #fdf3c4; box-shadow: inset 3px 0 0 #e0b100; }
+.text { font: 16px/1.65 var(--kdx-serif); white-space: pre-wrap; overflow-wrap: break-word; }
+// One plain colour: where marks overlap the parts are cut at every edge, a border or stripe on each part would show the cuts.
+mark { background: var(--kdx-line-subtle); color: inherit; }
+mark.mine { background: #fdf3c4; }
 
 .tools {
   position: absolute; z-index: 1; display: flex; background: var(--kdx-ink); color: #fff; font-size: 13px;

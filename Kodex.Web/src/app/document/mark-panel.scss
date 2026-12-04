@@ -10,7 +10,7 @@ h3 { margin: 0 0 8px; }
 }
 
 .draft { margin-bottom: 12px; padding: 12px 14px; background: var(--kdx-surface); border: 1px solid var(--kdx-ink); }
-.said { margin: 0 0 12px; padding: 8px 10px; background: var(--kdx-line-subtle); font-family: Georgia, 'Times New Roman', serif; white-space: pre-wrap; }
+.said { margin: 0 0 12px; padding: 8px 10px; background: var(--kdx-line-subtle); font-family: var(--kdx-serif); white-space: pre-wrap; }
 
 textarea { box-sizing: border-box; width: 100%; margin-bottom: 12px; padding: 8px 10px; border: 1px solid var(--kdx-line); font: inherit; resize: vertical; }
 kdx-share-picker { margin-bottom: 12px; }
