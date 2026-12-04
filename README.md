@@ -6,4 +6,12 @@
 
 Статус: проектирование. Дизайн — [docs/specs/2026-12-04-kodex-design.md](docs/specs/2026-12-04-kodex-design.md).
 
+## Установка
+
+Один образ и `compose.yaml`: [INSTALL.ru.md](INSTALL.ru.md) (English: [INSTALL.md](INSTALL.md)).
+
+## API
+
+Все запросы, ответы и коды ошибок: [docs/API.md](docs/API.md).
+
 Лицензия: [AGPL-3.0](LICENSE).
