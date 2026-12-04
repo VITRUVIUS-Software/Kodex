@@ -110,9 +110,9 @@ public sealed partial class SourceMetadata
             {
                 using var document = JsonDocument.Parse(File.ReadAllText(candidate, Encoding.UTF8));
                 var root = document.RootElement;
-                var title = Text(root, "title_ru") ?? Text(root, "title");
-                var found = (Designation: Text(root, "designation"), Title: title, Section: Text(root, "section"));
-                if (found.Designation is { Length: > 0 } || title is { Length: > 0 } || found.Section is { Length: > 0 })
+                // An empty field is one the catalogue did not fill: the file name gives it instead.
+                var found = (Designation: Filled(root, "designation"), Title: Filled(root, "title_ru") ?? Filled(root, "title"), Section: Filled(root, "section"));
+                if (found.Designation is not null || found.Title is not null || found.Section is not null)
                 {
                     return found;
                 }
@@ -133,6 +133,8 @@ public sealed partial class SourceMetadata
 
     private static string? Text(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static string? Filled(JsonElement element, string name) => Text(element, name) is { } text && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
 
     private static string Normal(string path) => path.Replace('\\', '/').TrimStart('.', '/').Normalize(NormalizationForm.FormC);
 }
