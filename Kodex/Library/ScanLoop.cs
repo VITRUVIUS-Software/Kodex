@@ -40,7 +40,15 @@ public sealed class ScanLoop : BackgroundService
         {
             await using var scope = this.scopes.CreateAsyncScope();
             summary = await scope.ServiceProvider.GetRequiredService<LibraryScanner>().RunAsync(cancellationToken);
-            this.logger.LogInformation("Library scan: {Summary}", summary);
+            if (summary.Error is not null)
+            {
+                // library-unavailable: the mount is not up; an operator has to see it.
+                this.logger.LogWarning("Library scan refused: {Summary}", summary);
+            }
+            else
+            {
+                this.logger.LogInformation("Library scan: {Summary}", summary);
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

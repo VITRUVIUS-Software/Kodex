@@ -18,6 +18,15 @@ public sealed class LibraryScanner
     private const int MaxArchiveEntries = 1000;
     private const long MaxArchiveBytes = 200_000_000;
 
+    // The designation weighs most, then the title, then the text: a hit in the name ranks above a hit in the body.
+    private const string Named = "setweight(to_tsvector('russian', coalesce(@designation::text, '')), 'A') || setweight(to_tsvector('russian', @title), 'B')";
+    private const string InsertPages = $"""
+        insert into kodex.pages (document_id, number, text, search)
+        select @document, page.number, page.text, {Named} || setweight(to_tsvector('russian', page.text), 'D')
+        from unnest(@numbers, @texts) as page(number, text)
+        """;
+    private const string RefreshSearch = $"update kodex.pages set search = {Named} || setweight(to_tsvector('russian', text), 'D') where document_id = @document";
+
     private readonly KodexDbContext database;
     private readonly ScanState state;
     private readonly TimeProvider time;
@@ -42,7 +51,8 @@ public sealed class LibraryScanner
     public async Task<ScanSummary> RunAsync(CancellationToken cancellationToken)
     {
         var files = Directory.Exists(this.library) ? this.Files() : [];
-        var documents = await this.database.Set<Document>().ToListAsync(cancellationToken);
+        // Untracked: a save then touches one row, not the whole library (a tracked set makes the first scan quadratic).
+        var documents = await this.database.Set<Document>().AsNoTracking().ToListAsync(cancellationToken);
         // A mount that is not up yet looks just like a library whose files were all deleted; the first is far likelier,
         // and taking it for the second would mark every document missing and drop its text.
         if (!Directory.Exists(this.library) || (files.Count == 0 && documents.Any(d => d.Status != Document.Missing)))
@@ -108,6 +118,12 @@ public sealed class LibraryScanner
         var modified = Stamp(info.LastWriteTimeUtc);
         if (existing.Count > 0 && existing.All(d => d.Status != Document.Missing && d.Size == size && d.Modified == modified))
         {
+            // The file is the same, but its sidecar or the catalogue may have been corrected since.
+            foreach (var row in existing.Where(d => !Describes(d, meta)))
+            {
+                Describe(row, meta);
+                await this.WriteAsync(row, null, cancellationToken);
+            }
             this.seen.UnionWith(existing);
             this.unchanged += existing.Count;
             return;
@@ -134,7 +150,8 @@ public sealed class LibraryScanner
         {
             row.Size = size;
             row.Modified = modified;
-            await this.database.SaveChangesAsync(cancellationToken);
+            Describe(row, meta);
+            await this.WriteAsync(row, null, cancellationToken);
             this.seen.Add(row);
             this.unchanged++;
             return;
@@ -180,7 +197,9 @@ public sealed class LibraryScanner
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    await this.RefuseAsync(relative, entry.FullName, meta, e, cancellationToken);
+                    // The archive's stamps, not -1: an entry that fails is tried again when the archive changes, not every scan
+                    // (unpacking up to 200 MB every few minutes for one bad entry).
+                    await this.SaveAsync(relative, entry.FullName, meta, "", TextExtraction.Unknown, size, modified, Failed(e), cancellationToken);
                 }
                 finally
                 {
@@ -193,7 +212,21 @@ public sealed class LibraryScanner
 
     private Task RefuseAsync(string relative, string? entry, FileMetadata meta, Exception e, CancellationToken cancellationToken) =>
         // Size -1 never matches the file, so the next scan tries again (the copy may be done by then).
-        this.SaveAsync(relative, entry, meta, "", TextExtraction.Unknown, -1, default, Extraction.Refused(Extraction.Unsupported, $"{e.GetType().Name}: {e.Message}"), cancellationToken);
+        this.SaveAsync(relative, entry, meta, "", TextExtraction.Unknown, -1, default, Failed(e), cancellationToken);
+
+    private static Extraction Failed(Exception e) => Extraction.Refused(Extraction.Unsupported, $"{e.GetType().Name}: {e.Message}");
+
+    private static bool Describes(Document document, FileMetadata meta) =>
+        document.Designation == meta.Designation && document.Title == meta.Title && document.Section == meta.Section && document.SourceUrl == meta.SourceUrl;
+
+    private static void Describe(Document document, FileMetadata meta)
+    {
+        document.Designation = meta.Designation;
+        document.DesignationKey = meta.Designation is null ? null : Designations.Key(meta.Designation);
+        document.Title = meta.Title;
+        document.Section = meta.Section;
+        document.SourceUrl = meta.SourceUrl;
+    }
 
     // The row of this path and entry keeps its Id, so marks made on it stay; a new path is a new row.
     private async Task SaveAsync(string relative, string? entry, FileMetadata meta, string sha, string format, long size, DateTimeOffset modified, Extraction extraction, CancellationToken cancellationToken)
@@ -205,11 +238,7 @@ public sealed class LibraryScanner
             this.rows[(relative, entry)] = document;
         }
         this.seen.Add(document);
-        document.Designation = meta.Designation;
-        document.DesignationKey = meta.Designation is null ? null : Designations.Key(meta.Designation);
-        document.Title = meta.Title;
-        document.Section = meta.Section;
-        document.SourceUrl = meta.SourceUrl;
+        Describe(document, meta);
         document.Format = format;
         document.Sha256 = sha;
         document.Size = size;
@@ -249,27 +278,40 @@ public sealed class LibraryScanner
     }
 
     // One transaction per document, so a failure leaves no document with half its pages.
-    private async Task WriteAsync(Document document, IReadOnlyList<string> pages, CancellationToken cancellationToken)
+    // Null pages keep the text and only rebuild the search vector, whose designation and title parts may have changed.
+    private async Task WriteAsync(Document document, IReadOnlyList<string>? pages, CancellationToken cancellationToken)
     {
+        if (this.database.Entry(document).State == EntityState.Detached)
+        {
+            this.database.Update(document);
+        }
         await using var transaction = await this.database.Database.BeginTransactionAsync(cancellationToken);
         // Changes are accepted only after the commit: after a rollback the row is still pending and can be saved again.
         await this.database.SaveChangesAsync(false, cancellationToken);
-        await this.database.Database.ExecuteSqlRawAsync(
-            "delete from kodex.pages where document_id = @document",
-            [new NpgsqlParameter("document", document.Id.Value)],
-            cancellationToken);
+        if (pages is null)
+        {
+            await this.database.Database.ExecuteSqlRawAsync(
+                RefreshSearch,
+                [
+                    new NpgsqlParameter("document", document.Id.Value),
+                    new NpgsqlParameter("designation", (object?)document.Designation ?? DBNull.Value),
+                    new NpgsqlParameter("title", document.Title),
+                ],
+                cancellationToken);
+            pages = [];
+        }
+        else
+        {
+            await this.database.Database.ExecuteSqlRawAsync(
+                "delete from kodex.pages where document_id = @document",
+                [new NpgsqlParameter("document", document.Id.Value)],
+                cancellationToken);
+        }
         for (var from = 0; from < pages.Count; from += PagesPerStatement)
         {
             var batch = pages.Skip(from).Take(PagesPerStatement).ToArray();
             await this.database.Database.ExecuteSqlRawAsync(
-                """
-                insert into kodex.pages (document_id, number, text, search)
-                select @document, page.number, page.text,
-                    setweight(to_tsvector('russian', coalesce(@designation::text, '')), 'A')
-                    || setweight(to_tsvector('russian', @title), 'B')
-                    || setweight(to_tsvector('russian', page.text), 'D')
-                from unnest(@numbers, @texts) as page(number, text)
-                """,
+                InsertPages,
                 [
                     new NpgsqlParameter("document", document.Id.Value),
                     new NpgsqlParameter("designation", (object?)document.Designation ?? DBNull.Value),
@@ -280,8 +322,10 @@ public sealed class LibraryScanner
                 cancellationToken);
         }
         await transaction.CommitAsync(cancellationToken);
-        this.database.ChangeTracker.AcceptAllChanges();
+        this.database.ChangeTracker.Clear();
     }
+
+
 
     private static async Task<string> HashAsync(string path, CancellationToken cancellationToken)
     {
