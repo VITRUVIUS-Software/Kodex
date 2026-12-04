@@ -1,0 +1,352 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using Kodex.Platform;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Kodex.Library;
+
+/// <summary>
+/// Keeps the index in step with the library folder: a document per file (or ZIP entry), identified by its path,
+/// read again only when the file changed. The folder is only read, never written.
+/// </summary>
+public sealed class LibraryScanner
+{
+    public const string Unavailable = "library-unavailable";
+
+    private const int PagesPerStatement = 100;
+    private const int MaxArchiveEntries = 1000;
+    private const long MaxArchiveBytes = 200_000_000;
+
+    private readonly KodexDbContext database;
+    private readonly ScanState state;
+    private readonly TimeProvider time;
+    private readonly string library;
+
+    // One scan per instance (the scanner is scoped): the rows by identity, those the folder still has, and the counts.
+    private readonly Dictionary<(string Path, string? Entry), Document> rows = [];
+    private readonly HashSet<Document> seen = [];
+    private int indexed;
+    private int unchanged;
+    private int scans;
+    private int unsupported;
+
+    public LibraryScanner(KodexDbContext database, ScanState state, TimeProvider time, IConfiguration configuration)
+    {
+        this.database = database;
+        this.state = state;
+        this.time = time;
+        this.library = configuration.GetValue("Kodex:Library", "/library")!;
+    }
+
+    public async Task<ScanSummary> RunAsync(CancellationToken cancellationToken)
+    {
+        var files = Directory.Exists(this.library) ? this.Files() : [];
+        var documents = await this.database.Set<Document>().ToListAsync(cancellationToken);
+        // A mount that is not up yet looks just like a library whose files were all deleted; the first is far likelier,
+        // and taking it for the second would mark every document missing and drop its text.
+        if (!Directory.Exists(this.library) || (files.Count == 0 && documents.Any(d => d.Status != Document.Missing)))
+        {
+            return new ScanSummary(0, 0, 0, 0, 0, Unavailable);
+        }
+        foreach (var document in documents)
+        {
+            this.rows[(document.Path, document.Entry)] = document;
+        }
+        var byPath = documents.ToLookup(d => d.Path);
+
+        this.state.Total = files.Count;
+        this.state.Done = 0;
+        // ponytail: one file at a time; a rescan reads only changed files. Parallel reading (as the Kaska.Cloud import) if the first scan is too slow.
+        foreach (var (path, relative, meta) in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            this.state.Current = relative;
+            try
+            {
+                await this.ScanFileAsync(path, relative, meta, byPath[relative].ToList(), cancellationToken);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // One file that cannot be read (a copy in progress, no permission) never stops the scan.
+                await this.RefuseAsync(relative, null, meta, e, cancellationToken);
+            }
+            this.state.Done++;
+        }
+        this.state.Current = null;
+
+        var missing = 0;
+        foreach (var document in this.rows.Values.Where(d => !this.seen.Contains(d) && d.Status != Document.Missing))
+        {
+            // The row stays, so marks keep their document; the text goes, so search does not find what is gone.
+            document.Status = Document.Missing;
+            document.Reason = null;
+            document.PageCount = 0;
+            await this.WriteAsync(document, [], cancellationToken);
+            missing++;
+        }
+        return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, missing, null);
+    }
+
+    // Documents only: catalogue (_meta) and sidecar JSONs describe them, and the catalogue may say a file is skipped (price collections).
+    private List<(string Path, string Relative, FileMetadata Meta)> Files()
+    {
+        var metadata = SourceMetadata.Load(this.library);
+        return Directory.EnumerateFiles(this.library, "*", new EnumerationOptions { RecurseSubdirectories = true })
+            .Select(path => (Path: path, Relative: Path.GetRelativePath(this.library, path).Replace('\\', '/')))
+            .Where(file => !file.Relative.Split('/').Contains("_meta") && !file.Relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            .Select(file => (file.Path, file.Relative, Meta: metadata.For(file.Path)))
+            .Where(file => !file.Meta.Skipped)
+            .OrderBy(file => file.Relative, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private async Task ScanFileAsync(string path, string relative, FileMetadata meta, List<Document> existing, CancellationToken cancellationToken)
+    {
+        var info = new FileInfo(path);
+        var size = info.Length;
+        var modified = Stamp(info.LastWriteTimeUtc);
+        if (existing.Count > 0 && existing.All(d => d.Status != Document.Missing && d.Size == size && d.Modified == modified))
+        {
+            this.seen.UnionWith(existing);
+            this.unchanged += existing.Count;
+            return;
+        }
+        var format = TextExtraction.Detect(path);
+        if (format == TextExtraction.Zip)
+        {
+            // A readable archive is only a container: each file inside is a document. An unreadable one is a document itself.
+            var reason = await this.ScanArchiveAsync(path, relative, meta, size, modified, cancellationToken);
+            if (reason is not null)
+            {
+                await this.SaveAsync(relative, null, meta, await HashAsync(path, cancellationToken), format, size, modified, Extraction.Refused(Extraction.Unsupported, reason), cancellationToken);
+            }
+            return;
+        }
+        await this.ScanContentAsync(path, relative, null, meta, format, size, modified, cancellationToken);
+    }
+
+    // Size and time said "changed"; the hash says whether the content did (a copy over the same file does not change it).
+    private async Task ScanContentAsync(string file, string relative, string? entry, FileMetadata meta, string format, long size, DateTimeOffset modified, CancellationToken cancellationToken)
+    {
+        var sha = await HashAsync(file, cancellationToken);
+        if (this.rows.GetValueOrDefault((relative, entry)) is { } row && row.Status != Document.Missing && row.Sha256 == sha)
+        {
+            row.Size = size;
+            row.Modified = modified;
+            await this.database.SaveChangesAsync(cancellationToken);
+            this.seen.Add(row);
+            this.unchanged++;
+            return;
+        }
+        var extraction = format == TextExtraction.Zip
+            ? Extraction.Refused(Extraction.Unsupported, "archives inside archives are not unpacked")
+            : TextExtraction.Pages(file);
+        await this.SaveAsync(relative, entry, meta, sha, format, size, modified, extraction, cancellationToken);
+    }
+
+    // Every file inside an archive is a document of its own with the archive's metadata. Returns why the archive cannot be unpacked, or null.
+    private async Task<string?> ScanArchiveAsync(string path, string relative, FileMetadata meta, long size, DateTimeOffset modified, CancellationToken cancellationToken)
+    {
+        ZipArchive archive;
+        try
+        {
+            archive = ZipFile.OpenRead(path);
+        }
+        catch (InvalidDataException e)
+        {
+            return e.Message;
+        }
+        using (archive)
+        {
+            var entries = archive.Entries.Where(e => e.Name != "").ToList();
+            if (entries.Count > MaxArchiveEntries || entries.Sum(e => e.Length) > MaxArchiveBytes)
+            {
+                return $"the archive has more than {MaxArchiveEntries} files or {MaxArchiveBytes / 1_000_000} MB of content";
+            }
+            foreach (var entry in entries)
+            {
+                // The library is read-only: an entry is read from a temporary copy. The extension helps tell HTML and XLS apart.
+                var extracted = Path.Combine(Path.GetTempPath(), $"kodex-{Id.New()}{Path.GetExtension(entry.Name)}");
+                try
+                {
+                    await using (var output = File.Create(extracted))
+                    await using (var input = await entry.OpenAsync(cancellationToken))
+                    {
+                        // The declared size can lie: stop at what it promised.
+                        await input.CopyToAsync(new LimitedStream(output, entry.Length), cancellationToken);
+                    }
+                    await this.ScanContentAsync(extracted, relative, entry.FullName, meta, TextExtraction.Detect(extracted), size, modified, cancellationToken);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    await this.RefuseAsync(relative, entry.FullName, meta, e, cancellationToken);
+                }
+                finally
+                {
+                    File.Delete(extracted);
+                }
+            }
+        }
+        return null;
+    }
+
+    private Task RefuseAsync(string relative, string? entry, FileMetadata meta, Exception e, CancellationToken cancellationToken) =>
+        // Size -1 never matches the file, so the next scan tries again (the copy may be done by then).
+        this.SaveAsync(relative, entry, meta, "", TextExtraction.Unknown, -1, default, Extraction.Refused(Extraction.Unsupported, $"{e.GetType().Name}: {e.Message}"), cancellationToken);
+
+    // The row of this path and entry keeps its Id, so marks made on it stay; a new path is a new row.
+    private async Task SaveAsync(string relative, string? entry, FileMetadata meta, string sha, string format, long size, DateTimeOffset modified, Extraction extraction, CancellationToken cancellationToken)
+    {
+        if (this.rows.GetValueOrDefault((relative, entry)) is not { } document)
+        {
+            document = new Document { Id = Id.New(), Path = relative, Entry = entry };
+            this.database.Add(document);
+            this.rows[(relative, entry)] = document;
+        }
+        this.seen.Add(document);
+        document.Designation = meta.Designation;
+        document.DesignationKey = meta.Designation is null ? null : Designations.Key(meta.Designation);
+        document.Title = meta.Title;
+        document.Section = meta.Section;
+        document.SourceUrl = meta.SourceUrl;
+        document.Format = format;
+        document.Sha256 = sha;
+        document.Size = size;
+        document.Modified = modified;
+        document.IndexedAt = this.time.GetUtcNow();
+        Apply(document, extraction);
+        try
+        {
+            await this.WriteAsync(document, extraction.Pages, cancellationToken);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ProgramLimitExceeded)
+        {
+            // The text is too much for one search vector: keep the file, drop the text.
+            extraction = Extraction.Refused(Extraction.Unsupported, "the text is too large for the search index");
+            Apply(document, extraction);
+            await this.WriteAsync(document, [], cancellationToken);
+        }
+        switch (document.Status)
+        {
+            case Document.Indexed:
+                this.indexed++;
+                break;
+            case Document.Scan:
+                this.scans++;
+                break;
+            default:
+                this.unsupported++;
+                break;
+        }
+    }
+
+    private static void Apply(Document document, Extraction extraction)
+    {
+        document.Status = extraction.Status;
+        document.Reason = extraction.Reason;
+        document.PageCount = extraction.Pages.Count;
+    }
+
+    // One transaction per document, so a failure leaves no document with half its pages.
+    private async Task WriteAsync(Document document, IReadOnlyList<string> pages, CancellationToken cancellationToken)
+    {
+        await using var transaction = await this.database.Database.BeginTransactionAsync(cancellationToken);
+        // Changes are accepted only after the commit: after a rollback the row is still pending and can be saved again.
+        await this.database.SaveChangesAsync(false, cancellationToken);
+        await this.database.Database.ExecuteSqlRawAsync(
+            "delete from kodex.pages where document_id = @document",
+            [new NpgsqlParameter("document", document.Id.Value)],
+            cancellationToken);
+        for (var from = 0; from < pages.Count; from += PagesPerStatement)
+        {
+            var batch = pages.Skip(from).Take(PagesPerStatement).ToArray();
+            await this.database.Database.ExecuteSqlRawAsync(
+                """
+                insert into kodex.pages (document_id, number, text, search)
+                select @document, page.number, page.text,
+                    setweight(to_tsvector('russian', coalesce(@designation::text, '')), 'A')
+                    || setweight(to_tsvector('russian', @title), 'B')
+                    || setweight(to_tsvector('russian', page.text), 'D')
+                from unnest(@numbers, @texts) as page(number, text)
+                """,
+                [
+                    new NpgsqlParameter("document", document.Id.Value),
+                    new NpgsqlParameter("designation", (object?)document.Designation ?? DBNull.Value),
+                    new NpgsqlParameter("title", document.Title),
+                    new NpgsqlParameter("numbers", Enumerable.Range(from + 1, batch.Length).ToArray()),
+                    new NpgsqlParameter("texts", batch),
+                ],
+                cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+        this.database.ChangeTracker.AcceptAllChanges();
+    }
+
+    private static async Task<string> HashAsync(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken));
+    }
+
+    // PostgreSQL keeps microseconds: a time with more would never compare equal after a round trip.
+    private static DateTimeOffset Stamp(DateTime utc) => new(utc.Ticks - utc.Ticks % 10, TimeSpan.Zero);
+}
+
+/// <summary>Takes at most <c>limit</c> bytes and fails after that.</summary>
+internal sealed class LimitedStream : Stream
+{
+    private readonly Stream inner;
+    private long left;
+
+    public LimitedStream(Stream inner, long limit)
+    {
+        this.inner = inner;
+        this.left = limit;
+    }
+
+    public override bool CanRead => false;
+
+    public override bool CanSeek => false;
+
+    public override bool CanWrite => true;
+
+    public override long Length => throw new NotSupportedException();
+
+    public override long Position
+    {
+        get => throw new NotSupportedException();
+        set => throw new NotSupportedException();
+    }
+
+    public override void Flush() => this.inner.Flush();
+
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+    public override void SetLength(long value) => throw new NotSupportedException();
+
+    public override void Write(byte[] buffer, int offset, int count) => this.Write(buffer.AsSpan(offset, count));
+
+    public override void Write(ReadOnlySpan<byte> buffer)
+    {
+        this.Take(buffer.Length);
+        this.inner.Write(buffer);
+    }
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        this.Take(buffer.Length);
+        return this.inner.WriteAsync(buffer, cancellationToken);
+    }
+
+    private void Take(int count)
+    {
+        this.left -= count;
+        if (this.left < 0)
+        {
+            throw new InvalidDataException("An archive entry is larger than it declared.");
+        }
+    }
+}

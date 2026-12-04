@@ -1,0 +1,51 @@
+using Kodex.Platform;
+
+namespace Kodex.Library;
+
+/// <summary>A file of the library, or a file inside a ZIP there, and what is known about it. Identified by <see cref="Path"/> and <see cref="Entry"/>.</summary>
+public sealed class Document
+{
+    public const string Indexed = Extraction.Indexed;
+    public const string Scan = Extraction.Scan;
+    public const string Unsupported = Extraction.Unsupported;
+    public const string Missing = "missing";
+
+    public Id Id { get; init; }
+
+    /// <summary>Relative to the library, with "/".</summary>
+    public string Path { get; init; } = "";
+
+    /// <summary>The name inside the ZIP at <see cref="Path"/>; null for a plain file.</summary>
+    public string? Entry { get; init; }
+
+    /// <summary>As printed in the catalogue, e.g. "СП РК 2.02-101-2022"; null when the file has none.</summary>
+    public string? Designation { get; set; }
+
+    /// <summary>The designation without spelling noise, see <see cref="Designations.Key"/>.</summary>
+    public string? DesignationKey { get; set; }
+
+    public string Title { get; set; } = "";
+
+    public string Section { get; set; } = "";
+
+    public string? SourceUrl { get; set; }
+
+    /// <summary>pdf, docx, doc, html, zip, rar, or unknown.</summary>
+    public string Format { get; set; } = "";
+
+    public string Status { get; set; } = Indexed;
+
+    /// <summary>Why the text could not be read, for scan and unsupported.</summary>
+    public string? Reason { get; set; }
+
+    public string Sha256 { get; set; } = "";
+
+    /// <summary>Size and time of the file on disk (the archive's, for an entry): unchanged means not read again.</summary>
+    public long Size { get; set; }
+
+    public DateTimeOffset Modified { get; set; }
+
+    public int PageCount { get; set; }
+
+    public DateTimeOffset IndexedAt { get; set; }
+}

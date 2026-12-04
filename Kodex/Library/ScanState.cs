@@ -1,0 +1,61 @@
+namespace Kodex.Library;
+
+/// <summary>What a scan did. <see cref="Error"/> is set when it did nothing, e.g. <c>library-unavailable</c>.</summary>
+public sealed record ScanSummary(int Indexed, int Unchanged, int Scans, int Unsupported, int Missing, string? Error);
+
+/// <summary>The scan now running, if any, and the last one. One per service: the timer and a manual scan never overlap.</summary>
+public sealed class ScanState
+{
+    private readonly Lock gate = new();
+    private readonly TimeProvider time;
+
+    public ScanState(TimeProvider time)
+    {
+        this.time = time;
+    }
+
+    public bool Running { get; private set; }
+
+    /// <summary>Files found in the library; the scanner sets it with <see cref="Done"/> and <see cref="Current"/> as it goes.</summary>
+    public int Total { get; set; }
+
+    public int Done { get; set; }
+
+    /// <summary>The file being read, relative to the library.</summary>
+    public string? Current { get; set; }
+
+    public DateTimeOffset? StartedAt { get; private set; }
+
+    public DateTimeOffset? FinishedAt { get; private set; }
+
+    public ScanSummary? Last { get; private set; }
+
+    /// <summary>False when a scan is already running; otherwise the caller owns the scan and must call <see cref="Finish"/>.</summary>
+    public bool TryStart()
+    {
+        lock (this.gate)
+        {
+            if (this.Running)
+            {
+                return false;
+            }
+            this.Running = true;
+            this.StartedAt = this.time.GetUtcNow();
+            this.Total = 0;
+            this.Done = 0;
+            this.Current = null;
+            return true;
+        }
+    }
+
+    public void Finish(ScanSummary summary)
+    {
+        lock (this.gate)
+        {
+            this.Running = false;
+            this.FinishedAt = this.time.GetUtcNow();
+            this.Last = summary;
+            this.Current = null;
+        }
+    }
+}
