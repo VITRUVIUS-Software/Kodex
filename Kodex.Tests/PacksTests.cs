@@ -159,6 +159,23 @@ public sealed class PacksTests
     }
 
     [Fact]
+    public async Task Sections_by_pack_count_only_its_documents()
+    {
+        await using var world = await World.StartAsync(this.database, anonymousRead: true);
+        var pack = await world.PackAsync(world.A, new { name = "Только первый" });
+        await ExpectAsync(await world.A.PutAsync($"/api/packs/{pack}/documents/{world.First}", null, Ct), HttpStatusCode.NoContent);
+
+        Assert.Equal(2, Assert.Single((await ReadAsync(world.A, "/api/norms/sections")).AsArray())!["count"]!.GetValue<int>());
+        Assert.Equal(1, Assert.Single((await ReadAsync(world.A, $"/api/norms/sections?pack={pack}")).AsArray())!["count"]!.GetValue<int>());
+        // Someone else's private pack is not found, as in search.
+        using var anonymous = world.Library.App.CreateClient();
+        foreach (var client in new[] { world.B, anonymous })
+        {
+            await ExpectAsync(await client.GetAsync($"/api/norms/sections?pack={pack}", Ct), HttpStatusCode.NotFound, "not-found");
+        }
+    }
+
+    [Fact]
     public async Task Pack_of_an_owner_not_admitted_is_hidden()
     {
         await using var world = await World.StartAsync(this.database, anonymousRead: false);

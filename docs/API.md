@@ -72,11 +72,15 @@ What the sign-in page shows.
 
 ## Norms
 
-### `GET /api/norms/search?q=&limit=&pack=` — reader
+### `GET /api/norms/search?q=&limit=&pack=&section=&document=` — reader
 
 - `q` (required): 1–200 characters after trimming. Otherwise `400 query-invalid`.
 - `limit`: default 20, clamped to 1–50.
 - `pack`: only documents of that pack. A pack that does not exist or the caller cannot see: `404 not-found`.
+- `section`: only documents of that section, exactly as `GET /api/norms/sections` gives it.
+- `document`: only that document — search inside one document. A document that does not exist or is gone from the library: `404 not-found`.
+
+The filters combine.
 
 Answer: an array of hits, at most `limit`. First the documents whose designation starts with `q` (spelling noise ignored: `ГОСТ 26633` finds `ГОСТ 26633-2015`; an exact match first), then pages that contain the words, best first (Russian stemming; PostgreSQL web search syntax: `"phrase"`, `-word`, `or`). Only indexed documents. A document can appear in both parts.
 
@@ -90,6 +94,16 @@ Answer: an array of hits, at most `limit`. First the documents whose designation
 - `designation` may be null (the file has none). `title` never repeats the designation (a file named only by its designation has it as the title).
 - `page` is 1 for a designation hit.
 - `snippet`: up to 300 characters of plain text. A hit is between U+E000 and U+E001; everything else is text as it is in the norm (it may contain `<` or `&`) and must never be fed to an HTML renderer.
+
+### `GET /api/norms/sections?pack=` — reader
+
+The sections of indexed documents, for the search filter, by name. `pack` narrows them to that pack's documents, as in search (`404 not-found` for a pack that does not exist or the caller cannot see).
+
+```json
+[ { "section": "Бетоны", "count": 41 } ]
+```
+
+A section is the first-level folder (or the catalogue's group, or a sidecar's `section`); `""` for files at the top of the library.
 
 ### `GET /api/norms/documents/{id}` — reader
 
