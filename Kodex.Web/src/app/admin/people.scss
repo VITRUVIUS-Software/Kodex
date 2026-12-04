@@ -16,3 +16,5 @@ td .tag.soon { margin-left: 8px; }
   .key { display: flex; gap: 8px; margin: 12px 0; code { padding: 8px 12px; background: var(--kdx-surface); border: 1px solid var(--kdx-line); user-select: all; } }
   .hint { color: var(--kdx-muted); font-size: 13px; }
 }
+// The key cell and the header of the last-seen column stay on one line however many buttons the row has.
+.key-cell, th.caps { white-space: nowrap; }

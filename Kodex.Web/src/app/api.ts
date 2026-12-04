@@ -87,7 +87,9 @@ export interface AdminPerson {
   lastSeenAt: string | null;
 }
 
-export interface ScanResult { indexed: number; unchanged: number; scans: number; unsupported: number; missing: number; error: string | null }
+export interface ScanResult { indexed: number; unchanged: number; scans: number; unsupported: number; missing: number; error: string | null;
+  /** Folders (relative to the library, `.` is the library itself) the scan could not list. */
+  unlisted: string[] }
 export interface AdminState {
   scan: {
     running: boolean;
