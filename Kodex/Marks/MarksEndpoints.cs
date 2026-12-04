@@ -28,12 +28,14 @@ public static class MarksEndpoints
     public sealed record MarkChange(string? Note, string? Visibility, Id[]? SharedWith);
 
     /// <summary>The marks <paramref name="viewer"/> can see, narrowed and ordered by <paramref name="shape"/>, in the answer's shape.</summary>
-    internal static Task<List<MarkView>> VisibleAsync(KodexDbContext database, Id viewer, Func<IQueryable<Mark>, IQueryable<Mark>> shape, CancellationToken cancellationToken) =>
+    internal static async Task<List<MarkView>> VisibleAsync(KodexDbContext database, Id viewer, Func<IQueryable<Mark>, IQueryable<Mark>> shape, CancellationToken cancellationToken)
+    {
         // Visibility first, so a limit in the shape counts only visible marks; the projection keeps the shape's order.
-        shape(database.Set<Mark>().VisibleTo(database, viewer))
+        var marks = await shape(database.Set<Mark>().VisibleTo(database, viewer))
             .Select(m => new MarkView(
                 m.Id,
                 m.DocumentId,
+                database.Set<Document>().Where(d => d.Id == m.DocumentId).Select(d => new DocumentView(d.Designation, d.Title, d.Status)).First(),
                 m.Page,
                 m.Quote,
                 m.Note,
@@ -43,10 +45,16 @@ public static class MarksEndpoints
                 m.OwnerId == viewer,
                 m.CreatedAt))
             .ToListAsync(cancellationToken);
+        // Who else a mark is shared with is the owner's business, as for packs.
+        return marks.ConvertAll(m => m.Mine ? m : m with { SharedWith = [] });
+    }
 
     internal sealed record OwnerView(Id Id, string Name);
 
-    internal sealed record MarkView(Id Id, Id DocumentId, int Page, string Quote, string? Note, string Visibility, Id[] SharedWith, OwnerView Owner, bool Mine, DateTimeOffset CreatedAt);
+    /// <summary>What a list of marks needs to show the document without asking for it; <c>status</c> is <c>missing</c> once it is gone from the library.</summary>
+    internal sealed record DocumentView(string? Designation, string Title, string Status);
+
+    internal sealed record MarkView(Id Id, Id DocumentId, DocumentView Document, int Page, string Quote, string? Note, string Visibility, Id[] SharedWith, OwnerView Owner, bool Mine, DateTimeOffset CreatedAt);
 
     private static async Task<IResult> ListAsync(string? document, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
     {
@@ -149,7 +157,7 @@ public static class MarksEndpoints
         var me = user.PersonId()!.Value;
         // A document gone from the library keeps its row, so the favourite still shows what it was.
         return Results.Json(await database.Set<Favorite>().Where(f => f.PersonId == me)
-            .Join(database.Set<Document>(), f => f.DocumentId, d => d.Id, (f, d) => new { documentId = d.Id, designation = d.Designation, title = d.Title, addedAt = f.AddedAt })
+            .Join(database.Set<Document>(), f => f.DocumentId, d => d.Id, (f, d) => new { documentId = d.Id, designation = d.Designation, title = d.Title, status = d.Status, addedAt = f.AddedAt })
             .OrderByDescending(f => f.addedAt)
             .ToListAsync(cancellationToken));
     }

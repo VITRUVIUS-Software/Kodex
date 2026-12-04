@@ -52,7 +52,7 @@ Four access levels:
 | person | an admitted person | `401`; `403 not-admitted` |
 | admin | an admitted administrator | `401`; `403` (no code) for a person who is not one |
 
-A key that does not work is `401` at every level above anonymous, also while anonymous reading is on: a revoked client must learn it.
+A key that does not work is `401` at every level above anonymous, also while anonymous reading is on: a revoked client must learn it. The same for any other bearer token while VITRUVIUS sign-in is off.
 
 ## Service
 
@@ -193,8 +193,12 @@ A mark is a quote on a page with an optional note.
 
 ```json
 { "id": "…", "documentId": "…", "page": 3, "quote": "…", "note": null, "visibility": "private",
+  "document": { "designation": "ГОСТ 10060-2012", "title": "…", "status": "indexed" },
   "sharedWith": [], "owner": { "id": "…", "name": "Анна" }, "mine": true, "createdAt": "…" }
 ```
+
+- `document`: enough to list the mark without asking for the document; `status` is `missing` once it is gone from the library (the mark stays).
+- `sharedWith` is filled for the owner only; empty for everyone else.
 
 `visibility`:
 
@@ -202,7 +206,7 @@ A mark is a quote on a page with an optional note.
 - `organization` — every admitted person of the instance;
 - `people` — the owner and the people in `sharedWith` (ids).
 
-The marks of a removed person are seen by nobody.
+The marks of a person who is removed or not admitted are seen by nobody.
 
 ### `GET /api/marks?document=` — person
 
@@ -226,10 +230,10 @@ Errors: `404 not-found`; `403 not-owner`; `400 mark-invalid`.
 
 ### `GET /api/favorites` — person
 
-The caller's favourites, newest first; a document gone from the library stays listed.
+The caller's favourites, newest first; a document gone from the library stays listed with `status: "missing"`.
 
 ```json
-[ { "documentId": "…", "designation": "…", "title": "…", "addedAt": "…" } ]
+[ { "documentId": "…", "designation": "…", "title": "…", "status": "indexed", "addedAt": "…" } ]
 ```
 
 ### `PUT /api/favorites/{documentId}` — person
@@ -254,6 +258,7 @@ A pack is a named set of documents.
 - `sharedWith` is filled for the owner only; empty for everyone else.
 - `documents` by designation (or title); a document gone from the library stays with `status: "missing"`.
 - Changed by its owner; a pack `everyone` by any administrator. The people it is shared with only read it.
+- The packs of a person who is removed or not admitted are seen by nobody.
 
 ### `GET /api/packs` — reader
 
@@ -345,4 +350,4 @@ Environment variables of the image (everything else is in the settings above):
 | `Kodex__Identity__Authority` | empty | VITRUVIUS sign-in server; empty = keys only, Kodex connects nowhere |
 | `Kodex__Identity__Audience` | `kodex` | the audience VITRUVIUS tokens must have |
 
-Commands of the image: `migrate` (brings the database schema up to date, then exits), `admin add "<name>"` (an administrator with a key, printed once), `admin add --account <sub> "<name>"` (an administrator who signs in with that VITRUVIUS account).
+Commands of the image: `migrate` (brings the database schema up to date, then exits), `admin add "<name>"` (an administrator with a key, printed once), `admin add --account <sub> "<name>"` (an administrator who signs in with that VITRUVIUS account; a removed person with that account is restored, and the command says so). An `http://` authority is logged as a warning at start: the signing keys are fetched unencrypted.

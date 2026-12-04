@@ -49,12 +49,14 @@ public static class AdminCommand
                 person = new Person { AccountId = account, CreatedAt = DateTimeOffset.UtcNow };
                 database.Add(person);
             }
+            // A removed person is brought back: their account id is unique, so there is no other way in for them.
+            var restored = person.Removed;
             person.Name = name.Trim();
             person.Admin = true;
             person.Admitted = true;
             person.Removed = false;
             await database.SaveChangesAsync(cancellationToken);
-            await output.WriteLineAsync($"Administrator {person.Name} ({person.Id}) signs in with VITRUVIUS account {account}.");
+            await output.WriteLineAsync($"Administrator {person.Name} ({person.Id}) signs in with VITRUVIUS account {account}.{(restored ? " The removed person is restored." : "")}");
             return 0;
         }
 

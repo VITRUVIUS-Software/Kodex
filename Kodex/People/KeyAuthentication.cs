@@ -39,10 +39,15 @@ public sealed class KeyAuthentication : AuthenticationHandler<AuthenticationSche
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var key = KeyOf(this.Request);
-        if (key is null)
+        if (!this.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {
             return AuthenticateResult.NoResult();
+        }
+        // Another bearer token reaches this scheme only when VITRUVIUS sign-in is off (it goes to JwtBearer otherwise):
+        // a sign-in this instance does not take is a failed one (401), not an anonymous reader.
+        if (KeyOf(this.Request) is not { } key)
+        {
+            return AuthenticateResult.Fail("Only access keys sign in here: VITRUVIUS sign-in is off.");
         }
         // Looked up on every request: a revoked key or a removed person is out at the next request, not when a cache expires.
         var hash = AccessKeys.Hash(key);

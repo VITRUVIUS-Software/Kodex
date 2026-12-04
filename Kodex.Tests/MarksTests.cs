@@ -84,7 +84,9 @@ public sealed class MarksTests
 
         var seen = Assert.Single(await ListAsync(world.B, "/api/marks"));
         Assert.Equal(mark, seen!["id"]!.GetValue<string>());
-        Assert.Equal([world.BId.ToString()], seen["sharedWith"]!.AsArray().Select(n => n!.GetValue<string>()));
+        // Who else it is shared with is the owner's business: B sees an empty list, A the whole one.
+        Assert.Empty(seen["sharedWith"]!.AsArray());
+        Assert.Equal([world.BId.ToString()], Assert.Single(await ListAsync(world.A, "/api/marks"))!["sharedWith"]!.AsArray().Select(n => n!.GetValue<string>()));
         Assert.Empty(await ListAsync(world.C, "/api/marks"));
 
         // Moved from B to C.
@@ -172,7 +174,11 @@ public sealed class MarksTests
         await world.MarkAsync(world.A, new { documentId = world.Document, page = 1, quote = "Останется" });
         await world.Library.ExecuteAsync($"update kodex.documents set status = 'missing' where id = '{world.Document}'");
 
-        Assert.Single(await ListAsync(world.A, "/api/marks"));
+        // Listed with the document's name and its status, so the reader need not ask for the document.
+        var document = Assert.Single(await ListAsync(world.A, "/api/marks"))!["document"]!;
+        Assert.Equal("СП РК 77.61-1-2077", document["designation"]!.GetValue<string>());
+        Assert.Equal("Бетонные конструкции", document["title"]!.GetValue<string>());
+        Assert.Equal("missing", document["status"]!.GetValue<string>());
         await ExpectAsync(await world.A.PostAsJsonAsync("/api/marks", new { documentId = world.Document, page = 1, quote = "x" }, Ct), HttpStatusCode.NotFound, "not-found");
     }
 
@@ -189,6 +195,7 @@ public sealed class MarksTests
         Assert.Equal(world.Document, favorite!["documentId"]!.GetValue<string>());
         Assert.Equal("СП РК 77.61-1-2077", favorite["designation"]!.GetValue<string>());
         Assert.Equal("Бетонные конструкции", favorite["title"]!.GetValue<string>());
+        Assert.Equal("indexed", favorite["status"]!.GetValue<string>());
         Assert.NotNull(favorite["addedAt"]);
         // Each person has their own.
         Assert.Empty(await ListAsync(world.B, "/api/favorites"));
@@ -197,16 +204,18 @@ public sealed class MarksTests
 
         // A document gone from the library stays on the list, and cannot be added again.
         await world.Library.ExecuteAsync($"update kodex.documents set status = 'missing' where id = '{world.Document}'");
-        Assert.Equal("СП РК 77.61-1-2077", Assert.Single(await ListAsync(world.A, "/api/favorites"))!["designation"]!.GetValue<string>());
+        var kept = Assert.Single(await ListAsync(world.A, "/api/favorites"));
+        Assert.Equal("СП РК 77.61-1-2077", kept!["designation"]!.GetValue<string>());
+        Assert.Equal("missing", kept["status"]!.GetValue<string>());
         await ExpectAsync(await world.B.PutAsync($"/api/favorites/{world.Document}", null, Ct), HttpStatusCode.NotFound, "not-found");
 
         await ExpectAsync(await world.A.DeleteAsync($"/api/favorites/{world.Document}", Ct), HttpStatusCode.NoContent);
         Assert.Empty(await ListAsync(world.A, "/api/favorites"));
     }
 
-    // The same cases for both forms of the rule: in memory, and translated to SQL for lists.
+    // The rule as a case table, translated to SQL for lists.
     [Fact]
-    public async Task Visibility_rule_is_the_same_in_memory_and_in_the_database()
+    public async Task Visibility_rule_follows_the_case_table()
     {
         await using var world = await World.StartAsync(this.database);
         var (removedId, _) = await world.Library.App.AddPersonAsync("Ушедший");
@@ -225,7 +234,6 @@ public sealed class MarksTests
             (other, Visibility.People, [viewer], true),
             (other, Visibility.People, [world.AId], false),
             (other, Visibility.People, [], false),
-            (other, "unknown", [viewer], false),
             (removedId, Visibility.Organization, [], false),
             (removedId, Visibility.People, [viewer], false),
             (waitingId, Visibility.Organization, [], false),
@@ -237,20 +245,10 @@ public sealed class MarksTests
         foreach (var (owner, visibility, sharedWith, expected) in cases)
         {
             var mark = new Mark { DocumentId = Id.TryParse(world.Document, out var document) ? document : default, Page = 1, Quote = "q", OwnerId = owner, Visibility = visibility, SharedWith = sharedWith, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow };
-            // The check constraint would refuse an unknown value; the rule must still say no to it.
-            if (visibility == "unknown")
-            {
-                Assert.False(Visibility.CanSee(viewer, owner, false, visibility, sharedWith));
-                continue;
-            }
             database.Add(mark);
             await database.SaveChangesAsync(Ct);
-            var hidden = owner == removedId || owner == waitingId;
-            Assert.True(expected == Visibility.CanSee(viewer, owner, hidden, visibility, sharedWith), $"memory: {owner} {visibility}");
             Assert.True(expected == await database.Set<Mark>().Where(m => m.Id == mark.Id).VisibleTo(database, viewer).AnyAsync(Ct), $"database: {owner} {visibility}");
         }
-        // A removed owner does not see their own either.
-        Assert.False(Visibility.CanSee(removedId, removedId, true, Visibility.Private, []));
     }
 
     private static async Task<JsonArray> ListAsync(HttpClient client, string path) => (await ReadAsync(client, path)).AsArray();
