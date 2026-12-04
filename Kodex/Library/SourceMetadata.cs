@@ -17,32 +17,34 @@ public sealed partial class SourceMetadata
     private const string EstimateCollections = "Сборники сметных цен";
 
     private readonly string folder;
+    private readonly ILogger? logger;
     private readonly List<(string Section, Dictionary<int, (string Code, string Title)> Rows)> groups = [];
     private readonly Dictionary<string, (int Group, int Number, string? Url)> files = [];
 
-    private SourceMetadata(string folder)
+    private SourceMetadata(string folder, ILogger? logger)
     {
         this.folder = folder;
+        this.logger = logger;
     }
 
-    /// <summary>A damaged catalogue is logged and ignored: the files are still read, named by their file names.</summary>
+    /// <summary>A damaged or unreadable catalogue is logged and ignored: the files are still read, named by their file names.</summary>
     public static SourceMetadata Load(string folder, ILogger? logger = null)
     {
         try
         {
-            return Read(folder);
+            return Read(folder, logger);
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or IOException or UnauthorizedAccessException)
         {
             // Only our corpus has _meta; failing every scan for it would stop the whole library.
             logger?.LogWarning(e, "The catalogue in _meta could not be read and is ignored");
-            return new SourceMetadata(folder);
+            return new SourceMetadata(folder, logger);
         }
     }
 
-    private static SourceMetadata Read(string folder)
+    private static SourceMetadata Read(string folder, ILogger? logger)
     {
-        var metadata = new SourceMetadata(folder);
+        var metadata = new SourceMetadata(folder, logger);
         var manifest = Path.Combine(folder, "_meta", "manifest.json");
         if (File.Exists(manifest))
         {
@@ -107,7 +109,7 @@ public sealed partial class SourceMetadata
             return new FileMetadata(null, "", section, null, true);
         }
         var named = TitleFromName(stem);
-        var sidecar = ReadSidecar(path, stem);
+        var sidecar = this.ReadSidecar(path, stem);
         var found = sidecar?.Designation ?? Designations.Parse(named);
         return new FileMetadata(found, sidecar?.Title ?? Rest(named, found), sidecar?.Section ?? section, null);
     }
@@ -119,7 +121,7 @@ public sealed partial class SourceMetadata
         && name[designation.Length..].Trim(' ', '.', ',', '-', '–', '—') is { Length: > 0 } rest ? rest : name;
 
     // A JSON next to the file (<file name>.json or <stem>.json) or in its _meta (<stem>.json, or <id>.json for "001 <id> title").
-    private static (string? Designation, string? Title, string? Section)? ReadSidecar(string path, string stem)
+    private (string? Designation, string? Title, string? Section)? ReadSidecar(string path, string stem)
     {
         var directory = Path.GetDirectoryName(path)!;
         var id = stem.Split(' ', 3) is { Length: > 1 } parts ? parts[1] : "";
@@ -143,6 +145,11 @@ public sealed partial class SourceMetadata
             catch (JsonException)
             {
                 // A damaged sidecar is no reason to lose the file: the name is the fallback.
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Nor one that cannot be read now (no permission, locked, gone since File.Exists): it is outside the per-file isolation.
+                this.logger?.LogWarning(e, "Sidecar {Sidecar} could not be read and is ignored", candidate);
             }
         }
         return null;
