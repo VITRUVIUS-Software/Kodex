@@ -4,7 +4,7 @@
 
 Организация разворачивает свой экземпляр со своими документами: они не покидают её сервер.
 
-Статус: сервис и его API готовы, интерфейс читалки и администрирования — в работе. Дизайн — [docs/specs/2026-12-04-kodex-design.md](docs/specs/2026-12-04-kodex-design.md).
+Статус: сервис, его API и веб-интерфейс (читалка и администрирование) готовы. Дизайн — [docs/specs/2026-12-04-kodex-design.md](docs/specs/2026-12-04-kodex-design.md).
 
 ## Установка
 
@@ -15,6 +15,20 @@
 ```sh
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 ```
+
+## Разработка веб-интерфейса
+
+Интерфейс — Angular-приложение в `Kodex.Web/`; в образ его собирает Node-этап Dockerfile, сервис отдаёт его с того же адреса, что и API. Для работы над ним поднимите сервис (порт 8080, см. выше) и запустите:
+
+```sh
+cd Kodex.Web
+npm ci          # один раз
+npm start       # http://localhost:4200, запросы /api и /health идут на сервис на 8080 через proxy.conf.json
+npm test        # тесты (Vitest)
+npm run build   # сборка в dist/kodex-web/browser
+```
+
+`compose.dev.yaml` — надстройка над `compose.yaml`, а не самостоятельный файл: всегда `-f compose.yaml -f compose.dev.yaml`.
 
 ## API
 

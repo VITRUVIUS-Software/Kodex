@@ -55,7 +55,7 @@ Russian version (primary): [INSTALL.ru.md](INSTALL.ru.md).
 sudo docker compose run --rm kodex admin add "Ivan Petrov"
 ```
 
-The command prints an access key like `kdx_…`. **It is shown only once**: keep it in a password manager. With this key the administrator signs in to Kodex and adds the other staff. A lost key can be replaced: another administrator issues a new one (the old one stops working), or add one more administrator with the same command.
+The command prints an access key like `kdx_…`. **It is shown only once**: keep it in a password manager. With this key the administrator signs in to Kodex and adds the other staff. Open `http://<host>:<port>/` in a browser (for example `http://localhost:8080/`) and enter the key on the sign-in page. A lost key can be replaced: another administrator issues a new one (the old one stops working), or add one more administrator with the same command.
 
 ```sh
 # the person's id is in the list: curl -H "Authorization: Bearer kdx_ADMIN_KEY" http://localhost:8080/api/admin/people
@@ -104,7 +104,7 @@ curl -X PUT -H "Authorization: Bearer kdx_ADMIN_KEY" -H "Content-Type: applicati
 
   Kodex finds the designation at the start of the name itself: ГОСТ, ГОСТ Р, СТ РК, СП, СП РК, СН РК, СНиП, ISO, EN, СТО and others. The title is the rest of the name after the designation.
 
-  A name longer than 255 bytes (about 127 Cyrillic letters) cannot be read in the container: Kodex does not see that file, nor the files after it in the same folder. Such a folder is named in the administrator's state (`scan.last.unlisted` in `GET /api/admin/state`) and in the log. Shorten the file name.
+  A name longer than 255 bytes (about 127 Cyrillic letters) cannot be read in the container: Kodex does not see that file, nor the files after it in the same folder. The «State» page of the administrator screens names such a folder under the last scan. Shorten the file name.
 
 - If the file name cannot be changed, put a description next to it: a JSON file with the same name plus `.json`:
 

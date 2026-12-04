@@ -8,6 +8,7 @@ Every endpoint of the service, its request, its answer and its error codes. Writ
 - An id that is not a UUID is treated as unknown: `404 not-found` (in lists, an empty answer).
 - Absent fields in a `PATCH` body stay as they are.
 - Times are ISO 8601 with an offset, UTC.
+- The same address serves the web app: a path outside `/api` and `/health` that is not a file answers the app's `index.html` (`Cache-Control: no-cache`), so a link to a page opens cold; an unknown path under `/api` is `404 not-found`.
 
 ### Errors
 
