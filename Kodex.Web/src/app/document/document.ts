@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MenuItem } from 'primeng/api';
 import { Menu } from 'primeng/menu';
-import { Observable, Subject, catchError, combineLatest, distinctUntilChanged, map, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
+import { Observable, Subject, catchError, combineLatest, distinctUntilChanged, filter, map, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
 import { Api, Hit, Mark, NormDocument, Pack, Page } from '../api';
 import { copyText } from '../clipboard';
 import { errorText } from '../errors';
@@ -103,33 +103,42 @@ export class DocumentPage {
       tap(() => this.say('')),
     );
 
-    const doc$ = id$.pipe(
-      tap(() => this.problem.set('')),
+    const loaded$ = id$.pipe(
+      tap(() => {
+        // Nothing of the previous document stays on screen while the next one loads.
+        this.problem.set('');
+        this.doc.set(null);
+        this.page.set(null);
+      }),
       switchMap((id) =>
         this.api.document(id).pipe(
           catchError((e) => {
             this.problem.set(errorText(e));
             return of(null);
           }),
+          map((d) => ({ id, d })),
         ),
       ),
       shareReplay({ bufferSize: 1, refCount: true }),
     );
-    doc$.pipe(takeUntilDestroyed()).subscribe((d) => this.doc.set(d));
+    loaded$.pipe(takeUntilDestroyed()).subscribe(({ d }) => this.doc.set(d));
+    // The query of a new address arrives before its id: until its document is loaded, the one held is the previous document's.
+    const current = (id: string) => id === route.snapshot.paramMap.get('id');
 
     // A page outside 1…pageCount (or not a number) is put right in the address, in place, so back does not return to it.
-    combineLatest([doc$, query.pipe(map((p) => p.get('page')), distinctUntilChanged())])
-      .pipe(takeUntilDestroyed())
-      .subscribe(([d, raw]) => {
+    combineLatest([loaded$, query.pipe(map((p) => p.get('page')), distinctUntilChanged())])
+      .pipe(filter(([l]) => current(l.id)), takeUntilDestroyed())
+      .subscribe(([{ d }, raw]) => {
         if (raw === null || d?.status !== 'indexed' || !d.pageCount) return;
         const page = Math.min(d.pageCount, Math.max(1, Number.parseInt(raw, 10) || 1));
         if (String(page) !== raw) void this.router.navigate([], { queryParams: { page }, queryParamsHandling: 'merge', replaceUrl: true });
       });
 
-    combineLatest([doc$, n$])
+    combineLatest([loaded$, n$])
       .pipe(
+        filter(([l]) => current(l.id)),
         // Never ask for a page the document does not have; the address is put right above.
-        map(([d, n]) => [d, d?.status === 'indexed' && d.pageCount ? Math.min(n, d.pageCount) : n] as const),
+        map(([{ d }, n]) => [d, d?.status === 'indexed' && d.pageCount ? Math.min(n, d.pageCount) : n] as const),
         distinctUntilChanged((a, b) => a[0] === b[0] && a[1] === b[1]),
         tap(([, n]) => {
           this.n.set(n);

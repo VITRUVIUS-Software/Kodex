@@ -74,7 +74,8 @@ describe('Document page', () => {
     if (url === '/api/norms/documents/d1') {
       if ('error' in state.doc) r.flush({ detail: state.doc.error }, { status: 404, statusText: '' });
       else r.flush(state.doc);
-    } else if (pageMatch) {
+    } else if (url === '/api/norms/documents/d2') r.flush(doc({ id: 'd2', designation: 'СП РК 2.02', pageCount: 400 }));
+    else if (pageMatch) {
       const n = Number(pageMatch[2]);
       const body: Page = { documentId: 'd1', designation: 'СП РК EN 1992', page: n, pageCount: 225, text: state.text };
       if (localStorage.getItem('kodex.key')) body.marks = state.marks.filter((m) => m.page === n);
@@ -186,6 +187,17 @@ describe('Document page', () => {
       expect(asked.filter((a) => a.includes('/pages/'))).toEqual(['/api/norms/documents/d1/pages/225']);
       expect(page.querySelector('input[aria-label="Номер страницы"]') as HTMLInputElement).toHaveProperty('value', '225');
       expect(text()).not.toContain('Такой страницы нет');
+    });
+
+    it('clamps against the document it moves to, not the one it leaves', async () => {
+      await open('/documents/d1?page=83');
+      asked.length = 0;
+      await harness.navigateByUrl('/documents/d2?page=300');
+      await settle();
+      expect(url()).toBe('/documents/d2?page=300');
+      expect(asked.filter((a) => a.includes('/pages/'))).toEqual(['/api/norms/documents/d2/pages/300']);
+      expect(text()).toContain('СП РК 2.02');
+      expect(text()).not.toContain('СП РК EN 1992');
     });
 
     it('puts page 1 into the address for 0, a negative or a non-number', async () => {
