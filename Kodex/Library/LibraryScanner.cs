@@ -56,7 +56,7 @@ public sealed class LibraryScanner
         {
             return new ScanSummary(0, 0, 0, 0, 0, Unavailable);
         }
-        var files = this.Files();
+        var (files, unlisted) = this.Files();
         // Untracked: a save then touches one row, not the whole library (a tracked set makes the first scan quadratic).
         var documents = await this.database.Set<Document>().AsNoTracking().ToListAsync(cancellationToken);
         // A mount that is not up yet looks just like a library whose files were all deleted; the first is far likelier,
@@ -107,6 +107,8 @@ public sealed class LibraryScanner
             this.state.Done++;
         }
         this.state.Current = null;
+        // What a folder could not list is not known to be gone.
+        this.seen.UnionWith(this.rows.Values.Where(d => unlisted.Any(folder => d.Path.StartsWith(folder, StringComparison.Ordinal))));
 
         var missing = 0;
         foreach (var document in this.rows.Values.Where(d => !this.seen.Contains(d) && d.Status != Document.Missing))
@@ -140,16 +142,49 @@ public sealed class LibraryScanner
     }
 
     // Documents only: catalogue (_meta) and sidecar JSONs describe them, and the catalogue may say a file is skipped (price collections).
-    private List<(string Path, string Relative, FileMetadata Meta)> Files()
+    // Also the folders ("" is the root, else "a/b/") whose listing broke off: what was listed before the break is still scanned.
+    private (List<(string Path, string Relative, FileMetadata Meta)> Files, List<string> Unlisted) Files()
     {
         var metadata = SourceMetadata.Load(this.library, this.logger);
-        return Directory.EnumerateFiles(this.library, "*", new EnumerationOptions { RecurseSubdirectories = true })
+        var paths = new List<string>();
+        var unlisted = new List<string>();
+        // Folder by folder, so one bad folder costs only its own rest. Inaccessible ones are not ignored: a folder the
+        // service may not list keeps its documents rather than having them taken for deleted.
+        var options = new EnumerationOptions { IgnoreInaccessible = false };
+        var folders = new Stack<string>([this.library]);
+        while (folders.TryPop(out var folder))
+        {
+            try
+            {
+                foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options))
+                {
+                    if (entry is DirectoryInfo)
+                    {
+                        folders.Push(entry.FullName);
+                    }
+                    else
+                    {
+                        paths.Add(entry.FullName);
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Linux takes a name of at most 255 bytes (about 127 Cyrillic letters), NTFS up to 255 letters: a longer name
+                // on a share ends the listing of its folder with "Input/output error", and the files after it go unseen too.
+                var relative = folder == this.library ? "" : Path.GetRelativePath(this.library, folder).Replace('\\', '/') + "/";
+                this.logger.LogWarning(e, "Library folder \"{Folder}\" was not listed to the end; a file name there may be longer than 255 bytes", folder);
+                unlisted.Add(relative);
+            }
+        }
+        var files = paths
             .Select(path => (Path: path, Relative: Path.GetRelativePath(this.library, path).Replace('\\', '/')))
             .Where(file => !file.Relative.Split('/').Contains("_meta") && !file.Relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             .Select(file => (file.Path, file.Relative, Meta: metadata.For(file.Path)))
             .Where(file => !file.Meta.Skipped)
             .OrderBy(file => file.Relative, StringComparer.Ordinal)
             .ToList();
+        return (files, unlisted);
     }
 
     private async Task ScanFileAsync(string path, string relative, FileMetadata meta, List<Document> existing, CancellationToken cancellationToken)
