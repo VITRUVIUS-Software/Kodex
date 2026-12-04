@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Npgsql;
 using Testcontainers.PostgreSql;
@@ -53,7 +54,11 @@ public sealed class KodexDatabase : IAsyncLifetime
                     options.Authority = null;
                     options.MetadataAddress = null!;
                     options.RequireHttpsMetadata = false;
-                    options.Configuration = new OpenIdConnectConfiguration { Issuer = TestTokens.Issuer };
+                    var configuration = new OpenIdConnectConfiguration { Issuer = TestTokens.Issuer };
+                    configuration.SigningKeys.Add(TestTokens.Key);
+                    options.Configuration = configuration;
+                    // The app's own post-configure already made a manager that would fetch the authority's metadata: replace it.
+                    options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
                     options.TokenValidationParameters.ValidIssuer = TestTokens.Issuer;
                     options.TokenValidationParameters.IssuerSigningKey = TestTokens.Key;
                 });
