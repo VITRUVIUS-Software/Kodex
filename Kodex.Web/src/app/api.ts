@@ -20,7 +20,7 @@ export interface Hit {
   /** Plain text; a hit sits between U+E000 and U+E001. Never an HTML string. */
   snippet: string;
 }
-export interface SectionCount { section: string; count: number }
+export interface Section { section: string; count: number }
 
 export interface NormDocument {
   id: string;
@@ -131,6 +131,9 @@ export function fileNameOf(header: string | null): string | null {
   return (plain?.[1] ?? plain?.[2])?.trim() || null;
 }
 
+/** Ids go into URL paths encoded. */
+const u = encodeURIComponent;
+
 const query = (values: Record<string, string | number | undefined>) => {
   let params = new HttpParams();
   for (const [key, value] of Object.entries(values)) if (value !== undefined && value !== '') params = params.set(key, value);
@@ -153,36 +156,36 @@ export class Api {
   search(q: string, options: SearchOptions = {}) {
     return this.http.get<Hit[]>('/api/norms/search', { params: query({ q, ...options }) });
   }
-  sections(pack?: string) { return this.http.get<SectionCount[]>('/api/norms/sections', { params: query({ pack }) }); }
-  document(id: string) { return this.http.get<NormDocument>(`/api/norms/documents/${id}`); }
-  page(id: string, page: number) { return this.http.get<Page>(`/api/norms/documents/${id}/pages/${page}`); }
+  sections(pack?: string) { return this.http.get<Section[]>('/api/norms/sections', { params: query({ pack }) }); }
+  document(id: string) { return this.http.get<NormDocument>(`/api/norms/documents/${u(id)}`); }
+  page(id: string, page: number) { return this.http.get<Page>(`/api/norms/documents/${u(id)}/pages/${page}`); }
   /** The file needs the key in a header, so it is fetched and saved, not linked. */
-  downloadFile(id: string) { return this.save(`/api/norms/documents/${id}/file`, 'document'); }
+  downloadFile(id: string) { return this.save(`/api/norms/documents/${u(id)}/file`, 'document'); }
 
   // Marks and favourites
   marks(document?: string) { return this.http.get<Mark[]>('/api/marks', { params: query({ document }) }); }
   addMark(body: MarkBody) { return this.http.post<{ id: string }>('/api/marks', body); }
-  changeMark(id: string, body: MarkChange) { return this.http.patch<void>(`/api/marks/${id}`, body); }
-  deleteMark(id: string) { return this.http.delete<void>(`/api/marks/${id}`); }
+  changeMark(id: string, body: MarkChange) { return this.http.patch<void>(`/api/marks/${u(id)}`, body); }
+  deleteMark(id: string) { return this.http.delete<void>(`/api/marks/${u(id)}`); }
   favorites() { return this.http.get<Favorite[]>('/api/favorites'); }
-  addFavorite(id: string) { return this.http.put<void>(`/api/favorites/${id}`, null); }
-  removeFavorite(id: string) { return this.http.delete<void>(`/api/favorites/${id}`); }
+  addFavorite(id: string) { return this.http.put<void>(`/api/favorites/${u(id)}`, null); }
+  removeFavorite(id: string) { return this.http.delete<void>(`/api/favorites/${u(id)}`); }
 
   // Packs
   packs() { return this.http.get<Pack[]>('/api/packs'); }
   addPack(body: PackBody) { return this.http.post<{ id: string }>('/api/packs', body); }
-  changePack(id: string, body: PackChange) { return this.http.patch<void>(`/api/packs/${id}`, body); }
-  deletePack(id: string) { return this.http.delete<void>(`/api/packs/${id}`); }
-  addToPack(packId: string, docId: string) { return this.http.put<void>(`/api/packs/${packId}/documents/${docId}`, null); }
-  removeFromPack(packId: string, docId: string) { return this.http.delete<void>(`/api/packs/${packId}/documents/${docId}`); }
+  changePack(id: string, body: PackChange) { return this.http.patch<void>(`/api/packs/${u(id)}`, body); }
+  deletePack(id: string) { return this.http.delete<void>(`/api/packs/${u(id)}`); }
+  addToPack(packId: string, docId: string) { return this.http.put<void>(`/api/packs/${u(packId)}/documents/${u(docId)}`, null); }
+  removeFromPack(packId: string, docId: string) { return this.http.delete<void>(`/api/packs/${u(packId)}/documents/${u(docId)}`); }
 
   // Administration
   adminPeople() { return this.http.get<AdminPerson[]>('/api/admin/people'); }
   addPerson(body: PersonBody) { return this.http.post<{ id: string; key: string }>('/api/admin/people', body); }
-  changePerson(id: string, body: PersonChange) { return this.http.patch<void>(`/api/admin/people/${id}`, body); }
-  removePerson(id: string) { return this.http.delete<void>(`/api/admin/people/${id}`); }
-  newKey(id: string) { return this.http.post<{ key: string }>(`/api/admin/people/${id}/key`, null); }
-  revokeKey(id: string) { return this.http.delete<void>(`/api/admin/people/${id}/key`); }
+  changePerson(id: string, body: PersonChange) { return this.http.patch<void>(`/api/admin/people/${u(id)}`, body); }
+  removePerson(id: string) { return this.http.delete<void>(`/api/admin/people/${u(id)}`); }
+  newKey(id: string) { return this.http.post<{ key: string }>(`/api/admin/people/${u(id)}/key`, null); }
+  revokeKey(id: string) { return this.http.delete<void>(`/api/admin/people/${u(id)}/key`); }
   state() { return this.http.get<AdminState>('/api/admin/state'); }
   problems(status?: 'scan' | 'unsupported') { return this.http.get<Problem[]>('/api/admin/problems', { params: query({ status }) }); }
   problemsCsv(status?: 'scan' | 'unsupported') {
@@ -203,7 +206,7 @@ export class Api {
     link.href = URL.createObjectURL(response.body as Blob);
     link.download = fileNameOf(response.headers.get('Content-Disposition')) ?? fallbackName;
     link.click();
-    URL.revokeObjectURL(link.href);
+    setTimeout(() => URL.revokeObjectURL(link.href)); // not in the same tick: some browsers would cancel the download
   }
 }
 
