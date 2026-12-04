@@ -60,7 +60,7 @@ public static class PeopleEndpoints
     private static async Task<IResult> AddAsync(PersonInput input, KodexDbContext database, TimeProvider time, CancellationToken cancellationToken)
     {
         var name = input.Name?.Trim() ?? "";
-        if (!ValidName(name))
+        if (!ValidName(name) || !ValidNote(input.Note))
         {
             return Invalid();
         }
@@ -85,7 +85,7 @@ public static class PeopleEndpoints
             return SelfChange();
         }
         var name = change.Name?.Trim() ?? person.Name;
-        if (!ValidName(name))
+        if (!ValidName(name) || !ValidNote(change.Note))
         {
             return Invalid();
         }
@@ -146,6 +146,8 @@ public static class PeopleEndpoints
         Id.TryParse(id, out var key) ? await database.Set<Person>().SingleOrDefaultAsync(p => p.Id == key && !p.Removed, cancellationToken) : null;
 
     private static bool ValidName(string name) => name.Length is >= 1 and <= 120;
+
+    private static bool ValidNote(string? note) => note is null || note.Trim().Length <= 500;
 
     private static IResult NotFound() => Result.Fail("not-found").ToProblem(StatusCodes.Status404NotFound);
 

@@ -14,7 +14,7 @@ public static class SettingsEndpoints
         api.MapPut("", SaveAsync);
     }
 
-    public sealed record SettingsInput(string? Name, bool AnonymousRead, string? SsoAccess, int ScanMinutes);
+    public sealed record SettingsInput(string? Name, bool? AnonymousRead, string? SsoAccess, int? ScanMinutes);
 
     private static async Task<IResult> ReadAsync(KodexDbContext database, CancellationToken cancellationToken)
     {
@@ -26,15 +26,16 @@ public static class SettingsEndpoints
     private static async Task<IResult> SaveAsync(SettingsInput input, KodexDbContext database, IMemoryCache cache, CancellationToken cancellationToken)
     {
         var name = input.Name?.Trim() ?? "";
-        if (name.Length is < 1 or > 120 || input.ScanMinutes is < 1 or > 1440 || input.SsoAccess is not (Settings.SsoAll or Settings.SsoList))
+        // Every field is required: a missing one must not quietly switch anonymous reading off.
+        if (name.Length is < 1 or > 120 || input.AnonymousRead is not { } anonymousRead || input.ScanMinutes is not (>= 1 and <= 1440) || input.SsoAccess is not (Settings.SsoAll or Settings.SsoList))
         {
             return Result.Fail("settings-invalid").ToProblem();
         }
         var settings = await database.Set<Settings>().SingleAsync(cancellationToken);
         settings.Name = name;
-        settings.AnonymousRead = input.AnonymousRead;
+        settings.AnonymousRead = anonymousRead;
         settings.SsoAccess = input.SsoAccess;
-        settings.ScanMinutes = input.ScanMinutes;
+        settings.ScanMinutes = input.ScanMinutes.Value;
         await database.SaveChangesAsync(cancellationToken);
         // Otherwise anonymous reading and the name would lag up to 30 seconds behind on this instance.
         Settings.Forget(cache);

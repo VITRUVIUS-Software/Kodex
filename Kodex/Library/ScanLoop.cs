@@ -25,7 +25,7 @@ public sealed class ScanLoop : BackgroundService
             var minutes = await this.MinutesAsync(stoppingToken);
             if (minutes > 0 && this.state.TryStart())
             {
-                await this.ScanAsync(stoppingToken);
+                await RunHeldAsync(this.scopes, this.state, this.logger, stoppingToken);
             }
             // Off (0) is checked again each minute, so switching the timer on needs no restart.
             await Task.Delay(TimeSpan.FromMinutes(Math.Max(minutes, 1)), stoppingToken);
@@ -54,33 +54,34 @@ public sealed class ScanLoop : BackgroundService
         }
     }
 
-    private async Task ScanAsync(CancellationToken cancellationToken)
+    /// <summary>Runs the scan the caller holds (its <see cref="ScanState.TryStart"/> succeeded) and always releases it. The timer and the manual scan both go through here.</summary>
+    internal static async Task RunHeldAsync(IServiceScopeFactory scopes, ScanState state, ILogger logger, CancellationToken cancellationToken)
     {
         var summary = new ScanSummary(0, 0, 0, 0, 0, "scan-stopped");
         try
         {
-            await using var scope = this.scopes.CreateAsyncScope();
+            await using var scope = scopes.CreateAsyncScope();
             summary = await scope.ServiceProvider.GetRequiredService<LibraryScanner>().RunAsync(cancellationToken);
             if (summary.Error is not null)
             {
                 // library-unavailable: the mount is not up; an operator has to see it.
-                this.logger.LogWarning("Library scan refused: {Summary}", summary);
+                logger.LogWarning("Library scan refused: {Summary}", summary);
             }
             else
             {
-                this.logger.LogInformation("Library scan: {Summary}", summary);
+                logger.LogInformation("Library scan: {Summary}", summary);
             }
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            // The timer goes on: the next round may find the database or the library back.
-            this.logger.LogError(e, "Library scan failed");
+            // Logged, not thrown: the timer goes on, and the next scan may find the database or the library back.
+            logger.LogError(e, "Library scan failed");
             summary = summary with { Error = "scan-failed" };
         }
         finally
         {
             // Always, or the state would say "running" forever and refuse every later scan.
-            this.state.Finish(summary);
+            state.Finish(summary);
         }
     }
 }
