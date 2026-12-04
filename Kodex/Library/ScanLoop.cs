@@ -9,9 +9,11 @@ public sealed class ScanLoop : BackgroundService
     private readonly ScanState state;
     private readonly IConfiguration configuration;
     private readonly ILogger<ScanLoop> logger;
+    private readonly TimeProvider time;
 
-    public ScanLoop(IServiceScopeFactory scopes, ScanState state, IConfiguration configuration, ILogger<ScanLoop> logger)
+    public ScanLoop(IServiceScopeFactory scopes, ScanState state, IConfiguration configuration, ILogger<ScanLoop> logger, TimeProvider time)
     {
+        this.time = time;
         this.scopes = scopes;
         this.state = state;
         this.configuration = configuration;
@@ -27,6 +29,8 @@ public sealed class ScanLoop : BackgroundService
             {
                 await RunHeldAsync(this.scopes, this.state, this.logger, stoppingToken);
             }
+            // The timer waits after its own scan, and a manual one does not reset it: clients cannot work this out themselves.
+            this.state.NextAt = minutes > 0 ? this.time.GetUtcNow().AddMinutes(minutes) : null;
             // Off (0) is checked again each minute, so switching the timer on needs no restart.
             await Task.Delay(TimeSpan.FromMinutes(Math.Max(minutes, 1)), stoppingToken);
         }

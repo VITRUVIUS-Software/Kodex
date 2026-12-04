@@ -86,6 +86,41 @@ public sealed class AdminTests
     }
 
     [Fact]
+    public async Task State_says_when_the_timer_scans_next()
+    {
+        var folder = Directory.CreateTempSubdirectory("kodex-empty-");
+        try
+        {
+            await using var app = this.database.App(settings: new() { ["Kodex:ScanMinutes"] = "60", ["Kodex:Library"] = folder.FullName });
+            var (_, key) = await app.AddPersonAsync("Админ таймера", admin: true);
+            using var client = app.Client(key);
+
+            // The timer scans at start, then waits an hour.
+            JsonNode state;
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            do
+            {
+                await Task.Delay(50, Ct);
+                state = await ReadAsync(client, "/api/admin/state");
+            }
+            while (state["scan"]!["nextAt"] is null && DateTime.UtcNow < deadline);
+            var nextAt = state["scan"]!["nextAt"]!.GetValue<DateTimeOffset>();
+            var finishedAt = state["scan"]!["finishedAt"]!.GetValue<DateTimeOffset>();
+            Assert.InRange(nextAt - finishedAt, TimeSpan.FromMinutes(59), TimeSpan.FromMinutes(61));
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+
+        // With the timer off there is no next scan.
+        await using var off = this.database.App();
+        var (_, offKey) = await off.AddPersonAsync("Админ без таймера", admin: true);
+        using var offClient = off.Client(offKey);
+        Assert.Null((await ReadAsync(offClient, "/api/admin/state"))["scan"]!["nextAt"]);
+    }
+
+    [Fact]
     public async Task New_key_replaces_the_old_one()
     {
         await using var app = this.database.App();
