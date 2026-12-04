@@ -15,10 +15,11 @@ export const routes: Routes = [
       { path: 'search', component: Search, title: 'Поиск' },
       // Loaded on first use: the reading page brings its own PrimeNG overlays.
       { path: 'documents/:id', loadComponent: () => import('./document/document').then((m) => m.DocumentPage), title: 'Документ' },
-      { path: 'packs', component: Placeholder, title: 'Паки' },
-      { path: 'packs/:id', component: Placeholder, title: 'Пак' },
-      { path: 'marks', component: Placeholder, title: 'Пометки', canActivate: [personGuard] },
-      { path: 'favorites', component: Placeholder, title: 'Избранное', canActivate: [personGuard] },
+      // One component for both: `/packs` opens the first pack; `/packs/:id` keeps the same instance.
+      { path: 'packs', loadComponent: () => import('./packs/packs').then((m) => m.Packs), title: 'Паки' },
+      { path: 'packs/:id', loadComponent: () => import('./packs/packs').then((m) => m.Packs), title: 'Пак' },
+      { path: 'marks', loadComponent: () => import('./marks/marks').then((m) => m.Marks), title: 'Пометки', canActivate: [personGuard] },
+      { path: 'favorites', loadComponent: () => import('./favorites/favorites').then((m) => m.Favorites), title: 'Избранное', canActivate: [personGuard] },
     ],
   },
   {

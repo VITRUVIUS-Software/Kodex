@@ -1,0 +1,129 @@
+<div class="layout">
+  <aside>
+    @if (session.signedIn()) {
+      <button type="button" class="primary new" (click)="newName.set(''); naming.set(true)"><i class="pi pi-plus"></i>Новый пак</button>
+    }
+    @for (g of grouped(); track g.title) {
+      <section class="group">
+        <h2 class="caps">{{ g.title }}</h2>
+        @for (p of g.packs; track p.id) {
+          <a [routerLink]="['/packs', p.id]" [class.on]="p.id === id()">
+            <i class="pi {{ g.icon }}"></i><span class="name">{{ p.name }}</span><span class="n">{{ p.documents.length }}</span>
+          </a>
+        }
+      </section>
+    }
+  </aside>
+
+  <section class="pack">
+    @if (problem()) {
+      <p class="bad" role="alert">{{ problem() }}</p>
+    }
+    @if (current(); as p) {
+      <div class="head">
+        <div class="title">
+          @if (renaming()) {
+            <form (submit)="$event.preventDefault(); rename(p)">
+              <input aria-label="Название пака" maxlength="120" [value]="renameTo()" (input)="renameTo.set($any($event.target).value)" />
+              <button type="submit" class="primary">Сохранить</button>
+              <button type="button" (click)="renaming.set(false)">Отмена</button>
+            </form>
+          } @else {
+            <h1>{{ p.name }}</h1>
+            @if (canChange()) {
+              <button type="button" class="icon" aria-label="Переименовать" (click)="startRename(p)"><i class="pi pi-pencil"></i></button>
+              <button type="button" class="icon" aria-label="Удалить пак" (click)="remove(p, $event)"><i class="pi pi-trash"></i></button>
+            }
+          }
+          <p class="count">{{ p.documents.length }} {{ plural(p.documents.length, ['документ', 'документа', 'документов']) }}</p>
+        </div>
+        @if (canChange()) {
+          <div class="buttons">
+            <button type="button" (click)="startShare(p)"><i class="pi pi-share-alt"></i>Поделиться</button>
+            <button type="button" class="primary" (click)="adding.set(true)"><i class="pi pi-plus"></i>Добавить документ</button>
+          </div>
+        }
+      </div>
+
+      <div class="sees">
+        <i class="pi pi-users"></i>
+        <b>Видят:</b>
+        @for (who of sees(); track $index) {
+          <span class="chip">{{ who }}</span>
+        }
+      </div>
+
+      @if (p.documents.length) {
+        <table>
+          <thead>
+            <tr><th class="caps">Обозначение</th><th class="caps">Название</th><th class="caps">Раздел</th><th></th></tr>
+          </thead>
+          <tbody>
+            @for (d of p.documents; track d.id) {
+              <tr [class.gone]="d.status === 'missing'">
+                @if (d.status === 'missing') {
+                  <td class="mono">{{ d.designation }}</td>
+                  <td>{{ d.title }} <small>нет в папке</small></td>
+                } @else {
+                  <td class="mono"><a [routerLink]="['/documents', d.id]">{{ d.designation }}</a></td>
+                  <td><a [routerLink]="['/documents', d.id]">{{ d.title }}</a></td>
+                }
+                <td class="section">{{ d.section }}</td>
+                <td class="end">
+                  @if (canChange()) {
+                    <button type="button" class="icon" aria-label="Убрать из пака" (click)="removeDocument(p, d.id)"><i class="pi pi-times"></i></button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      } @else {
+        <p class="none">В паке пока нет документов.</p>
+      }
+
+      @if (sharing()) {
+        <p-dialog header="Поделиться" [visible]="true" (visibleChange)="$event || sharing.set(false)" [modal]="true" [draggable]="false" appendTo="body" [style]="{ width: '28rem' }">
+          @if (p.visibility === 'everyone') {
+            <p>Этот пак виден всем и остаётся таким: сделать его закрытым нельзя, для этого заведите другой пак.</p>
+            <div class="actions"><button type="button" (click)="sharing.set(false)">Закрыть</button></div>
+          } @else {
+            <h3 class="caps">Кто видит</h3>
+            <kdx-share-picker [(value)]="share" />
+            @if (problem()) {
+              <p class="bad" role="alert">{{ problem() }}</p>
+            }
+            <div class="actions">
+              <button type="button" class="primary" (click)="saveShare(p)">Сохранить</button>
+              <button type="button" (click)="sharing.set(false)">Отмена</button>
+            </div>
+          }
+        </p-dialog>
+      }
+      @if (adding()) {
+        <kdx-add-document [pack]="p" (added)="refresh()" (closed)="adding.set(false)" />
+      }
+    } @else if (loaded() && id()) {
+      <p class="none">Такого пака нет, или он вам не виден.</p>
+    } @else if (loaded() && !grouped().length) {
+      <p class="none">Паков пока нет.</p>
+    }
+  </section>
+</div>
+
+@if (naming()) {
+  <p-dialog header="Новый пак" [visible]="true" (visibleChange)="$event || naming.set(false)" [modal]="true" [draggable]="false" appendTo="body" [style]="{ width: '28rem' }">
+    <form (submit)="$event.preventDefault(); create()">
+      <input class="name-field" aria-label="Название пака" placeholder="Название" maxlength="120" [value]="newName()" (input)="newName.set($any($event.target).value)" />
+      @if (problem()) {
+        <p class="bad" role="alert">{{ problem() }}</p>
+      }
+      <div class="actions">
+        <button type="submit" class="primary" [disabled]="!newName().trim()">Создать</button>
+        <button type="button" (click)="naming.set(false)">Отмена</button>
+      </div>
+    </form>
+  </p-dialog>
+}
+
+<p-confirmpopup />

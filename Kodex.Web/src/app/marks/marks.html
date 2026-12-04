@@ -1,0 +1,15 @@
+<h1>Пометки</h1>
+<div class="tabs" role="tablist">
+  <button type="button" role="tab" [attr.aria-selected]="tab() === 'mine'" (click)="tab.set('mine')">Мои <span class="n">{{ mine().length }}</span></button>
+  <button type="button" role="tab" [attr.aria-selected]="tab() === 'shared'" (click)="tab.set('shared')">Поделились со мной <span class="n">{{ shared().length }}</span></button>
+</div>
+
+@if (problem()) {
+  <p class="bad" role="alert">{{ problem() }}</p>
+}
+
+@for (m of shown(); track m.id) {
+  <kdx-mark-card [mark]="m" (changed)="load()" />
+} @empty {
+  <p class="none">Пометок нет.</p>
+}
