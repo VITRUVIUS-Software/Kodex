@@ -266,6 +266,25 @@ describe('Document page', () => {
       expect(button('В избранное')).toBeTruthy();
     });
 
+    it('clears a refusal on the next successful action and on a page turn', async () => {
+      await open('/documents/d1?page=83');
+      await click(button('В избранное'));
+      http.expectOne((r) => r.method === 'PUT').flush({ detail: 'not-found' }, { status: 404, statusText: '' });
+      await settle();
+      expect(text()).toContain('Такого нет, или он вам не виден.');
+      await click(button('В избранное'));
+      http.expectOne((r) => r.method === 'PUT').flush(null, { status: 204, statusText: '' });
+      await settle();
+      expect(text()).not.toContain('Такого нет');
+
+      await click(button('В избранном'));
+      http.expectOne((r) => r.method === 'DELETE').flush({ detail: 'not-found' }, { status: 404, statusText: '' });
+      await settle();
+      expect(text()).toContain('Такого нет');
+      await click(button('Следующая страница'));
+      expect(text()).not.toContain('Такого нет');
+    });
+
     it('knows a favourite on opening', async () => {
       state.favorites = [{ documentId: 'd1', designation: null, title: '', status: 'indexed', addedAt: '' }];
       await open('/documents/d1');
@@ -352,6 +371,49 @@ describe('Document page', () => {
       await selectText('сжатом бетоне');
       await click(button('Копировать с цитатой'));
       expect(writeText).toHaveBeenCalledWith('«сжатом бетоне» (СП РК EN 1992, стр. 83)');
+      expect(text()).toContain('Скопировано');
+      expect(page.querySelector('[role=toolbar]')).toBeNull();
+    });
+
+    it('says so when the browser gives no way to copy (plain http, no clipboard)', async () => {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+      document.execCommand = vi.fn(() => false);
+      await open('/documents/d1?page=83');
+      await selectText('сжатом бетоне');
+      await click(button('Копировать с цитатой'));
+      expect(document.execCommand).toHaveBeenCalledWith('copy');
+      expect(text()).toContain('Не удалось скопировать — выделите и скопируйте вручную');
+      expect(text()).not.toContain('Скопировано');
+    });
+
+    it('turns the page with the old text gone: a selection made while loading cannot become a mark', async () => {
+      await open('/documents/d1?page=83');
+      await selectText('сжатом бетоне');
+      button('Следующая страница')!.click();
+      await new Promise((r) => setTimeout(r));
+      harness.detectChanges();
+      // The request of page 84 is still open.
+      expect(page.querySelector('.text')).toBeNull();
+      expect(page.querySelector('[role=toolbar]')).toBeNull();
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      harness.detectChanges();
+      expect(page.querySelector('[role=toolbar]')).toBeNull();
+      await settle();
+      http.expectNone((r) => r.method === 'POST');
+      expect(body().textContent).toBe(TEXT);
+    });
+
+    it('starts a new mark with an empty note and private, whatever was typed before', async () => {
+      await open('/documents/d1?page=83');
+      await selectText('сжатом бетоне');
+      await click(button('С заметкой'));
+      const note = page.querySelector('.draft textarea') as HTMLTextAreaElement;
+      note.value = 'черновик';
+      note.dispatchEvent(new Event('input'));
+      await click(button('Следующая страница'));
+      await selectText('сжатом бетоне');
+      await click(button('С заметкой'));
+      expect((page.querySelector('.draft textarea') as HTMLTextAreaElement).value).toBe('');
     });
 
     it('writes a mark with a note in the side panel', async () => {

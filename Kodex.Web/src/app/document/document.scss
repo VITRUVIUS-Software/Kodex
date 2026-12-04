@@ -55,3 +55,4 @@ mark.mine { background: #fdf3c4; box-shadow: inset 3px 0 0 #e0b100; }
 
 .status { padding: 24px 0; p { margin: 0 0 16px; } }
 .bad { color: var(--kdx-overdue); }
+.notice { margin: 0; color: var(--kdx-ok); font-size: 13px; &:empty { display: none; } }

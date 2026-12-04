@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, model, output, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, model, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmPopup } from 'primeng/confirmpopup';
@@ -46,8 +46,9 @@ export class MarkPanel {
     return this.marks().filter((m) => (tab === 'page' ? m.page === this.page() : m.mine === (tab === 'mine')));
   });
 
-  protected readonly note = signal('');
-  protected readonly share = signal<Share>(privately());
+  /** The note and visibility of the new mark start empty and private with every new draft. */
+  protected readonly note = linkedSignal({ source: this.draft, computation: () => '' });
+  protected readonly share = linkedSignal<string | null, Share>({ source: this.draft, computation: privately });
   /** The id of the mark whose note and visibility are being changed, and their new values. */
   protected readonly editing = signal<string | null>(null);
   protected readonly editNote = signal('');
@@ -68,8 +69,6 @@ export class MarkPanel {
 
   protected close(): void {
     this.draft.set(null);
-    this.note.set('');
-    this.share.set(privately());
   }
 
   protected edit(m: Mark): void {
