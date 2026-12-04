@@ -87,7 +87,7 @@ Answer: an array of hits, at most `limit`. First the documents whose designation
 ]
 ```
 
-- `designation` may be null (the file has none).
+- `designation` may be null (the file has none). `title` never repeats the designation (a file named only by its designation has it as the title).
 - `page` is 1 for a designation hit.
 - `snippet`: up to 300 characters of plain text. A hit is between U+E000 and U+E001; everything else is text as it is in the norm (it may contain `<` or `&`) and must never be fed to an HTML renderer.
 
