@@ -67,6 +67,8 @@ export class StatePage {
   protected readonly when = when;
   protected readonly bytes = bytes;
   protected readonly failure = failure;
+  /** The folders the scan names ('.' is the root) as the paths the page shows everywhere else. */
+  protected readonly unlistedPaths = (folders: string[]) => folders.map((f) => (f === '.' ? '/library' : `/library/${f}`)).join(', ');
   protected readonly reason = (r: string | null) => (r && reasons[r]) ?? r ?? '';
   protected readonly number = (n: number) => n.toLocaleString('ru-RU');
 

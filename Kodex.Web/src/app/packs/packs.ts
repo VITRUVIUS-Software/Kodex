@@ -70,6 +70,8 @@ export class Packs {
   // What the dialogs and the rename field are doing.
   protected readonly naming = signal(false);
   protected readonly newName = signal('');
+  /** The new pack is on its way: a second press of «Создать» would make it twice. */
+  protected readonly busy = signal(false);
   protected readonly renaming = signal(false);
   protected readonly renameTo = signal('');
   protected readonly sharing = signal(false);
@@ -113,17 +115,22 @@ export class Packs {
 
   protected create(): void {
     const name = this.newName().trim();
-    if (!name) return;
+    if (!name || this.busy()) return;
     this.dialogProblem.set('');
+    this.busy.set(true);
     this.api
       .addPack({ name })
       .pipe(switchMap((made) => this.fetch().pipe(map(() => made.id))))
       .subscribe({
         next: (id) => {
+          this.busy.set(false);
           this.naming.set(false);
           void this.router.navigate(['/packs', id]);
         },
-        error: (e) => this.dialogProblem.set(errorText(e)),
+        error: (e) => {
+          this.busy.set(false);
+          this.dialogProblem.set(errorText(e));
+        },
       });
   }
 
@@ -135,6 +142,7 @@ export class Packs {
 
   protected startNaming(): void {
     this.newName.set('');
+    this.busy.set(false);
     this.dialogProblem.set('');
     this.naming.set(true);
   }

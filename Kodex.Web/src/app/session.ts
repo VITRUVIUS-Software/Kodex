@@ -40,8 +40,7 @@ export class Session {
     try {
       this._me.set(await firstValueFrom(this.api.me()));
     } catch {
-      // A 401 or a 403 not-admitted has already cleared the key (see authInterceptor); after any other failure the key stays.
-      this._me.set(null);
+      // A 401 or a 403 not-admitted has already cleared the key and `me` (see authInterceptor); after any other failure both stay.
     }
   }
 
