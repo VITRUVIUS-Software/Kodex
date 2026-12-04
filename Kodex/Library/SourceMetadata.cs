@@ -1,0 +1,138 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Kodex.Library;
+
+/// <summary>What the catalogue says about a file. <see cref="Skipped"/> files are not imported.</summary>
+public sealed record FileMetadata(string? Designation, string Title, string Section, string? SourceUrl, bool Skipped = false);
+
+/// <summary>
+/// Reads <c>_meta/manifest.json</c> (sections and their rows) and <c>_meta/get.json</c> (which file is which row);
+/// files outside them (МЧС, СТ РК, strays) get their metadata from a JSON next to them or from the file name.
+/// </summary>
+public sealed partial class SourceMetadata
+{
+    // The section of price collections: the estimates are not norms to search in.
+    private const string EstimateCollections = "Сборники сметных цен";
+
+    private readonly string folder;
+    private readonly List<(string Section, Dictionary<int, (string Code, string Title)> Rows)> groups = [];
+    private readonly Dictionary<string, (int Group, int Number, string? Url)> files = [];
+
+    private SourceMetadata(string folder)
+    {
+        this.folder = folder;
+    }
+
+    public static SourceMetadata Load(string folder)
+    {
+        var metadata = new SourceMetadata(folder);
+        var manifest = Path.Combine(folder, "_meta", "manifest.json");
+        if (File.Exists(manifest))
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(manifest));
+            foreach (var group in document.RootElement.EnumerateArray())
+            {
+                var rows = new Dictionary<int, (string, string)>();
+                foreach (var row in group.GetProperty("rows").EnumerateArray())
+                {
+                    rows[row.GetProperty("n").GetInt32()] = (Text(row, "code") ?? "", Text(row, "title") ?? "");
+                }
+                metadata.groups.Add((Text(group, "g") ?? "", rows));
+            }
+        }
+        foreach (var name in new[] { "get.json", "recovered.json" })
+        {
+            var path = Path.Combine(folder, "_meta", name);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            // recovered.json holds one entry, get.json a list.
+            var entries = document.RootElement.ValueKind == JsonValueKind.Array ? document.RootElement.EnumerateArray().ToList() : [document.RootElement];
+            foreach (var entry in entries)
+            {
+                if (Text(entry, "file") is { } file)
+                {
+                    metadata.files[Normal(file)] = (entry.GetProperty("g").GetInt32(), entry.GetProperty("n").GetInt32(), Text(entry, "url"));
+                }
+            }
+        }
+        return metadata;
+    }
+
+    public FileMetadata For(string path)
+    {
+        var relative = Normal(Path.GetRelativePath(this.folder, path));
+        var section = relative.Contains('/') ? relative[..relative.IndexOf('/')] : "";
+        var stem = Path.GetFileNameWithoutExtension(path);
+
+        if (this.files.TryGetValue(relative, out var entry))
+        {
+            if (entry.Group < this.groups.Count && this.groups[entry.Group].Section.StartsWith(EstimateCollections, StringComparison.Ordinal))
+            {
+                return new FileMetadata(null, "", section, null, true);
+            }
+            if (entry.Group < this.groups.Count)
+            {
+                var (name, rows) = this.groups[entry.Group];
+                if (rows.TryGetValue(entry.Number, out var row))
+                {
+                    var title = row.Title != "" ? row.Title : TitleFromName(stem);
+                    return new FileMetadata(Designations.Parse(row.Code) ?? Designations.Parse(row.Title) ?? Designations.Parse(TitleFromName(stem)), title, name, entry.Url);
+                }
+            }
+        }
+        // Numbered "13 …" is the estimate section even for files the downloader never listed.
+        if (Regex.IsMatch(section, @"^13\s") || section.Contains(EstimateCollections, StringComparison.Ordinal))
+        {
+            return new FileMetadata(null, "", section, null, true);
+        }
+        var named = TitleFromName(stem);
+        var sidecar = ReadSidecar(path, stem);
+        return new FileMetadata(sidecar?.Designation ?? Designations.Parse(named), sidecar?.Title ?? named, sidecar?.Section ?? section, null);
+    }
+
+    // A JSON next to the file (<file name>.json or <stem>.json) or in its _meta (<stem>.json, or <id>.json for "001 <id> title").
+    private static (string? Designation, string? Title, string? Section)? ReadSidecar(string path, string stem)
+    {
+        var directory = Path.GetDirectoryName(path)!;
+        var id = stem.Split(' ', 3) is { Length: > 1 } parts ? parts[1] : "";
+        foreach (var candidate in new[] { path + ".json", Path.Combine(directory, stem + ".json"), Path.Combine(directory, "_meta", stem + ".json"), Path.Combine(directory, "_meta", id + ".json") })
+        {
+            if (!File.Exists(candidate))
+            {
+                continue;
+            }
+            try
+            {
+                using var document = JsonDocument.Parse(File.ReadAllText(candidate, Encoding.UTF8));
+                var root = document.RootElement;
+                var title = Text(root, "title_ru") ?? Text(root, "title");
+                var found = (Designation: Text(root, "designation"), Title: title, Section: Text(root, "section"));
+                if (found.Designation is { Length: > 0 } || title is { Length: > 0 } || found.Section is { Length: > 0 })
+                {
+                    return found;
+                }
+            }
+            catch (JsonException)
+            {
+                // A damaged sidecar is no reason to lose the file: the name is the fallback.
+            }
+        }
+        return null;
+    }
+
+    // "001 V2100023632 Title" or "128 СН РК 3.04-11-2013 Title" -> without the running number (and the act id).
+    private static string TitleFromName(string stem) => LeadingNumber().Replace(stem, "").Trim();
+
+    [GeneratedRegex(@"^\d+\s+([A-Z]\d{6,}\s+)?")]
+    private static partial Regex LeadingNumber();
+
+    private static string? Text(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static string Normal(string path) => path.Replace('\\', '/').TrimStart('.', '/').Normalize(NormalizationForm.FormC);
+}
