@@ -21,6 +21,7 @@ describe('Marks page', () => {
   let harness: RouterTestingHarness;
   let page: HTMLElement;
   let marks: Mark[];
+  let failing = false;
 
   beforeEach(() => {
     localStorage.clear();
@@ -47,7 +48,8 @@ describe('Marks page', () => {
   });
 
   function respond(r: TestRequest): void {
-    if (r.request.url === '/api/marks') r.flush(structuredClone(marks));
+    if (r.request.url === '/api/marks' && failing) r.flush({ detail: 'x' }, { status: 500, statusText: '' });
+    else if (r.request.url === '/api/marks') r.flush(structuredClone(marks));
     else if (r.request.url === '/api/people') r.flush([]);
     else throw new Error('unexpected ' + r.request.url);
   }
@@ -155,5 +157,21 @@ describe('Marks page', () => {
     del.flush(null, { status: 204, statusText: '' });
     await settle();
     expect(cards().length).toBe(2);
+  });
+
+  it('drops the error of a failed reload once a reload succeeds', async () => {
+    await open();
+    await click(button('Удалить', cards()[0]));
+    await click(button('Удалить', document.body.querySelector('.p-confirmpopup') as HTMLElement));
+    failing = true;
+    http.expectOne((r) => r.method === 'DELETE').flush(null, { status: 204, statusText: '' });
+    await settle();
+    expect(page.querySelector('h1 ~ [role=alert]')).not.toBeNull();
+    failing = false;
+    await click(button('Изменить', cards()[0]));
+    await click(button('Сохранить', cards()[0]));
+    http.expectOne((r) => r.method === 'PATCH').flush(null, { status: 204, statusText: '' });
+    await settle();
+    expect(page.querySelector('h1 ~ [role=alert]')).toBeNull();
   });
 });

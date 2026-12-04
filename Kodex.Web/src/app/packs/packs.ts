@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ConfirmationService } from 'primeng/api';
@@ -37,7 +37,9 @@ export class Packs {
 
   private readonly all = signal<Pack[]>([]);
   protected readonly loaded = signal(false);
+  /** What went wrong on the page; the two form dialogs keep their own, so a refusal shows where it was caused. */
   protected readonly problem = signal('');
+  protected readonly dialogProblem = signal('');
 
   protected readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id'))), { initialValue: null });
   protected readonly current = computed(() => this.all().find((p) => p.id === this.id()) ?? null);
@@ -76,6 +78,14 @@ export class Packs {
 
   constructor() {
     this.fetch().subscribe({ error: (e) => this.problem.set(errorText(e)) });
+    // Another pack: the rename form and the page's error belonged to the last one.
+    effect(() => {
+      this.id();
+      untracked(() => {
+        this.renaming.set(false);
+        this.problem.set('');
+      });
+    });
     // `/packs` opens the first pack, in the order of the sidebar.
     effect(() => {
       const first = this.grouped()[0]?.packs[0];
@@ -93,18 +103,18 @@ export class Packs {
   }
 
   /** Runs a change, then shows the pack as it is now. */
-  private change(request: Observable<unknown>, done: () => void = () => undefined): void {
-    this.problem.set('');
+  private change(request: Observable<unknown>, done: () => void = () => undefined, into = this.problem): void {
+    into.set('');
     request.pipe(switchMap(() => this.fetch())).subscribe({
       next: done,
-      error: (e) => this.problem.set(errorText(e)),
+      error: (e) => into.set(errorText(e)),
     });
   }
 
   protected create(): void {
     const name = this.newName().trim();
     if (!name) return;
-    this.problem.set('');
+    this.dialogProblem.set('');
     this.api
       .addPack({ name })
       .pipe(switchMap((made) => this.fetch().pipe(map(() => made.id))))
@@ -113,7 +123,7 @@ export class Packs {
           this.naming.set(false);
           void this.router.navigate(['/packs', id]);
         },
-        error: (e) => this.problem.set(errorText(e)),
+        error: (e) => this.dialogProblem.set(errorText(e)),
       });
   }
 
@@ -121,6 +131,12 @@ export class Packs {
     const name = this.renameTo().trim();
     if (!name) return;
     this.change(this.api.changePack(p.id, { name }), () => this.renaming.set(false));
+  }
+
+  protected startNaming(): void {
+    this.newName.set('');
+    this.dialogProblem.set('');
+    this.naming.set(true);
   }
 
   protected startRename(p: Pack): void {
@@ -131,11 +147,12 @@ export class Packs {
   protected startShare(p: Pack): void {
     // `sharedWith` of a pack are people, of a share their ids.
     this.share.set({ visibility: p.visibility, sharedWith: p.sharedWith.map((x) => x.id) });
+    this.dialogProblem.set('');
     this.sharing.set(true);
   }
 
   protected saveShare(p: Pack): void {
-    this.change(this.api.changePack(p.id, this.share()), () => this.sharing.set(false));
+    this.change(this.api.changePack(p.id, this.share()), () => this.sharing.set(false), this.dialogProblem);
   }
 
   protected removeDocument(p: Pack, documentId: string): void {
@@ -149,7 +166,12 @@ export class Packs {
       acceptLabel: 'Удалить',
       rejectLabel: 'Отмена',
       rejectButtonProps: { outlined: true },
-      accept: () => this.change(this.api.deletePack(p.id), () => void this.router.navigate(['/packs'])),
+      // Straight to the pack left (or the empty page), so the deleted one is never asked for again.
+      accept: () =>
+        this.change(this.api.deletePack(p.id), () => {
+          const first = this.grouped()[0]?.packs[0];
+          void this.router.navigate(first ? ['/packs', first.id] : ['/packs']);
+        }),
     });
   }
 
