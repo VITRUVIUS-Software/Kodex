@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -8,7 +6,6 @@ namespace Kodex.Platform;
 
 /// <summary>Identifier of any entity. UUID v7 grows over time, so indexes do not fragment.</summary>
 [JsonConverter(typeof(IdJsonConverter))]
-[TypeConverter(typeof(IdTypeConverter))]
 public readonly record struct Id(Guid Value)
 {
     public static Id New() => new(Guid.CreateVersion7());
@@ -34,13 +31,3 @@ internal sealed class IdJsonConverter : JsonConverter<Id>
 }
 
 public sealed class IdConverter() : ValueConverter<Id, Guid>(id => id.Value, value => new Id(value));
-
-// ASP.NET Core Identity reads account ids from strings through a TypeConverter.
-internal sealed class IdTypeConverter : TypeConverter
-{
-    public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType) =>
-        sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);
-
-    public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) =>
-        value is string text ? new Id(Guid.Parse(text)) : base.ConvertFrom(context, culture, value);
-}

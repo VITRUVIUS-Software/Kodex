@@ -70,6 +70,25 @@ curl -H "Authorization: Bearer kdx_YOUR_KEY" http://localhost:8080/api/admin/sta
 
 In the answer, `counts` shows how many documents were read (`indexed`), how many turned out to be scans (`scan`), and how many could not be read (`unsupported`).
 
+## Settings
+
+Until Kodex has an administrator page, settings are changed with a request. The current ones:
+
+```sh
+curl -H "Authorization: Bearer kdx_ADMIN_KEY" http://localhost:8080/api/admin/settings
+```
+
+New ones are sent all four at once: a missing field is an error, not "keep as it was".
+
+```sh
+curl -X PUT -H "Authorization: Bearer kdx_ADMIN_KEY" -H "Content-Type: application/json"   -d '{"name":"Laboratory norms","anonymousRead":true,"ssoAccess":"list","scanMinutes":10}'   http://localhost:8080/api/admin/settings
+```
+
+- `name` — the name on the sign-in page;
+- `anonymousRead` — "reading without sign-in": anyone who opens Kodex on the organization's network searches and reads the norms without a key; marks are seen only by signed-in staff;
+- `ssoAccess` — VITRUVIUS sign-in: `list` — a new person waits until an administrator admits them, `all` — everyone with an account gets in;
+- `scanMinutes` — how often the folder is scanned, in minutes (1 to 1440).
+
 ## Putting documents in the folder
 
 - Formats: PDF, DOCX, DOC, HTML, and ZIP archives of them (Kodex reads the files inside an archive; the archive stays in the folder as it is).
@@ -129,11 +148,15 @@ KODEX_IDENTITY_AUTHORITY=https://vitruvius-sign-in-server-address
 
 and restart: `sudo docker compose up -d`. This is the only outgoing connection Kodex makes; without this line Kodex connects nowhere.
 
+An `http://` address is fit only for a sign-in server in your local network: the signing keys then travel unencrypted, and Kodex writes a warning to the log at start.
+
 A new person waits after their first sign-in until an administrator admits them. The settings can let in everyone who has an account. To add an administrator who signs in with VITRUVIUS (`<sub>` is the id of their account):
 
 ```sh
 sudo docker compose run --rm kodex admin add --account <sub> "Ivan Petrov"
 ```
+
+The same command brings back an administrator removed by mistake, and says so (`restored`).
 
 ## Updating
 

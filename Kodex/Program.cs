@@ -59,6 +59,12 @@ builder.Services.AddHostedService<ScanLoop>();
 
 var app = builder.Build();
 
+// Kept for an Identity server in the LAN, but the signing keys then come in clear: an operator should know.
+if (authority?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true)
+{
+    app.Logger.LogWarning("VITRUVIUS sign-in at {Authority} is plain HTTP: its signing keys are fetched unencrypted. Use https:// outside a trusted network.", authority);
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapHealthChecks("/health").AllowAnonymous();
