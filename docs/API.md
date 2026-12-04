@@ -1,0 +1,333 @@
+# Kodex API
+
+Every endpoint of the service, its request, its answer and its error codes. Written from the code in `Kodex/`; when they disagree, the code wins and this file is fixed.
+
+## Conventions
+
+- JSON in and out, property names in camelCase. Ids are UUID strings.
+- An id that is not a UUID is treated as unknown: `404 not-found` (in lists, an empty answer).
+- Absent fields in a `PATCH` body stay as they are.
+- Times are ISO 8601 with an offset, UTC.
+
+### Errors
+
+An expected refusal is `application/problem+json` with the code in `detail`:
+
+```json
+{ "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1", "title": "Bad Request", "status": 400, "detail": "query-invalid", "traceId": "…" }
+```
+
+Clients translate `detail`; `title` is for people reading logs. A body that is not valid JSON or has fields of the wrong type is refused by the framework with `400` and no code.
+
+| Code | Status | Where |
+|---|---|---|
+| `query-invalid` | 400 | search: `q` empty or longer than 200 characters |
+| `not-found` | 404 | any id that is unknown, not visible to the caller, or a document gone from the library |
+| `file-missing` | 404 | `…/file`: the index has the document but the file cannot be opened now |
+| `page-not-found` | 404 | `…/pages/{page}`: no such page (also every page of a scan) |
+| `not-admitted` | 403 | the caller is signed in but waits for an administrator |
+| `mark-invalid` | 400 | mark create or change: see the endpoint |
+| `pack-invalid` | 400 | pack create or change: see the endpoint |
+| `not-owner` | 403 | changing a mark or pack the caller can see but not change; making a pack «для всех» without being an administrator |
+| `person-invalid` | 400 | name empty or over 120 characters, note over 500 |
+| `self-change` | 400 | an administrator removing, demoting or un-admitting themselves |
+| `settings-invalid` | 400 | settings with a field missing or out of range |
+| `scan-running` | 409 | a scan is already running |
+
+Scan results (not HTTP errors, see `GET /api/admin/state`): `library-unavailable`, `scan-stopped`, `scan-failed`.
+
+## Sign-in and access
+
+A request signs in with `Authorization: Bearer <token>`:
+
+- **Access key** `kdx_…` (36 characters). Made by `admin add` on the host or by an administrator (`POST /api/admin/people`). Checked on every request: a revoked key or a removed person gets `401` at the next request.
+- **VITRUVIUS access token** (only when `Kodex__Identity__Authority` is set): a JWT of type `at+jwt` for audience `Kodex__Identity__Audience` (default `kodex`), issued to a person (it has `amr`). The first sign-in of an account adds a person; with `ssoAccess: "list"` that person waits (`403 not-admitted`) until an administrator admits them.
+
+Four access levels:
+
+| Level | Who | Without it |
+|---|---|---|
+| anonymous | anyone | — |
+| reader | an admitted person, or anyone while `anonymousRead` is on | `401`; `403 not-admitted` for a waiting person |
+| person | an admitted person | `401`; `403 not-admitted` |
+| admin | an admitted administrator | `401`; `403` (no code) for a person who is not one |
+
+A key that does not work is `401` at every level above anonymous, also while anonymous reading is on: a revoked client must learn it.
+
+## Service
+
+### `GET /health` — anonymous
+
+`200`, body `Healthy` (text).
+
+### `GET /api/info` — anonymous
+
+What the sign-in page shows.
+
+```json
+{ "name": "Kodex", "version": "1.0.0", "documents": 1240, "anonymousRead": false, "sso": true }
+```
+
+`documents` counts indexed documents; `sso` says whether VITRUVIUS sign-in is on.
+
+## Norms
+
+### `GET /api/norms/search?q=&limit=&pack=` — reader
+
+- `q` (required): 1–200 characters after trimming. Otherwise `400 query-invalid`.
+- `limit`: default 20, clamped to 1–50.
+- `pack`: only documents of that pack. A pack that does not exist or the caller cannot see: `404 not-found`.
+
+Answer: an array of hits, at most `limit`. First the documents whose designation starts with `q` (spelling noise ignored: `ГОСТ 26633` finds `ГОСТ 26633-2015`; an exact match first), then pages that contain the words, best first (Russian stemming; PostgreSQL web search syntax: `"phrase"`, `-word`, `or`). Only indexed documents. A document can appear in both parts.
+
+```json
+[
+  { "documentId": "…", "designation": "ГОСТ 10060-2012", "title": "Бетоны. Методы определения морозостойкости", "section": "Бетоны", "page": 1,
+    "snippet": "Морозостойкость бетона определяют базовым методом…" }
+]
+```
+
+- `designation` may be null (the file has none).
+- `page` is 1 for a designation hit.
+- `snippet`: up to 300 characters of plain text. A hit is between U+E000 and U+E001; everything else is text as it is in the norm (it may contain `<` or `&`) and must never be fed to an HTML renderer.
+
+### `GET /api/norms/documents/{id}` — reader
+
+```json
+{ "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "…", "sourceUrl": null,
+  "fileName": "ГОСТ 10060-2012 Бетоны.doc", "entry": null, "format": "doc", "status": "indexed", "reason": null, "pageCount": 1 }
+```
+
+- `entry`: the file's name inside a ZIP of the library; null for a plain file.
+- `format`: `pdf`, `docx`, `doc`, `html`, `zip`, `rar`, `unknown`.
+- `status`: `indexed`, `scan` (pictures only, no text), `unsupported` (could not be read; `reason` says why). A document gone from the library is `404 not-found`.
+- `pageCount`: pages of a PDF; for DOCX, DOC and HTML, parts of about 3000 characters cut between paragraphs. 0 for scans and unsupported files.
+
+Errors: `404 not-found`.
+
+### `GET /api/norms/documents/{id}/file` — reader
+
+The original file. `Content-Type` by its extension (`application/octet-stream` when unknown), `Content-Disposition: attachment` with the file name. A plain file supports `Range`. A ZIP entry is unpacked on the fly.
+
+Errors: `404 not-found`; `404 file-missing` when the file is gone or locked since the last scan.
+
+### `GET /api/norms/documents/{id}/pages/{page}` — reader
+
+```json
+{ "documentId": "…", "designation": "…", "page": 1, "pageCount": 12, "text": "…", "marks": [ /* mark, see Marks */ ] }
+```
+
+`marks`: the marks on this page the caller can see, oldest first. Absent for an anonymous reader.
+
+Errors: `404 not-found`; `404 page-not-found` (page outside 1…`pageCount`, or a scan).
+
+## People
+
+### `GET /api/me` — person
+
+```json
+{ "id": "…", "name": "Анна", "admin": false }
+```
+
+### `GET /api/people` — person
+
+Admitted people, by name, for the share picker: `[{ "id": "…", "name": "…" }]`.
+
+### `GET /api/admin/people` — admin
+
+Everyone not removed, those waiting first, then by name.
+
+```json
+[ { "id": "…", "name": "…", "note": "", "admin": false, "admitted": true, "signIn": "key", "keyHint": "Wx3k", "lastSeenAt": "2026-12-04T09:00:00+00:00" } ]
+```
+
+`signIn`: `key` or `vitruvius`. `keyHint`: the last 4 characters of the key, null when the person has none. `lastSeenAt` may be null.
+
+### `POST /api/admin/people` — admin
+
+Body `{ "name": "Анна", "note": "лаборатория бетонов" }` (`note` optional). Adds an admitted person who is not an administrator, with a new key.
+
+`201` `{ "id": "…", "key": "kdx_…" }`. The key is shown only here; only its hash is kept.
+
+Errors: `400 person-invalid` (name 1–120 characters after trimming, note up to 500).
+
+### `PATCH /api/admin/people/{id}` — admin
+
+Body `{ "name"?, "note"?, "admin"?, "admitted"? }`. `204`.
+
+Errors: `404 not-found`; `400 person-invalid`; `400 self-change` (setting `admin` or `admitted` to false on yourself).
+
+### `DELETE /api/admin/people/{id}` — admin
+
+Removes the person: their next request is `401`; their marks and packs are seen by nobody but keep naming them. `204`.
+
+Errors: `404 not-found`; `400 self-change`.
+
+### `POST /api/admin/people/{id}/key` — admin
+
+A new key, the old one stops working. Also for a VITRUVIUS person (e.g. for Studio). `200` `{ "key": "kdx_…" }`.
+
+Errors: `404 not-found`.
+
+### `DELETE /api/admin/people/{id}/key` — admin
+
+Revokes the key. `204`. Errors: `404 not-found`.
+
+## Marks
+
+A mark is a quote on a page with an optional note.
+
+```json
+{ "id": "…", "documentId": "…", "page": 3, "quote": "…", "note": null, "visibility": "private",
+  "sharedWith": [], "owner": { "id": "…", "name": "Анна" }, "mine": true, "createdAt": "…" }
+```
+
+`visibility`:
+
+- `private` — the owner only;
+- `organization` — every admitted person of the instance;
+- `people` — the owner and the people in `sharedWith` (ids).
+
+The marks of a removed person are seen by nobody.
+
+### `GET /api/marks?document=` — person
+
+Without `document`: the caller's visible marks, newest first, at most 200. With `document`: all visible marks of that document by page, then time.
+
+### `POST /api/marks` — person
+
+Body `{ "documentId", "page", "quote", "note"?, "visibility"?, "sharedWith"? }`; `visibility` defaults to `private`. `201` `{ "id": "…" }`.
+
+Errors: `404 not-found` (no such document, or gone from the library); `400 mark-invalid`: page outside 1…`pageCount`, quote empty or over 2000 characters, note over 4000, unknown visibility, `sharedWith` naming someone not admitted or removed.
+
+### `PATCH /api/marks/{id}` — person, the owner
+
+Body `{ "note"?, "visibility"?, "sharedWith"? }`. `"note": ""` removes the note. Outside `people` the list is cleared. `204`.
+
+Errors: `404 not-found`; `403 not-owner`; `400 mark-invalid`.
+
+### `DELETE /api/marks/{id}` — person, the owner
+
+`204`. Errors: `404 not-found`; `403 not-owner`.
+
+### `GET /api/favorites` — person
+
+The caller's favourites, newest first; a document gone from the library stays listed.
+
+```json
+[ { "documentId": "…", "designation": "…", "title": "…", "addedAt": "…" } ]
+```
+
+### `PUT /api/favorites/{documentId}` — person
+
+Adds; twice is the same as once. `204`. Errors: `404 not-found`.
+
+### `DELETE /api/favorites/{documentId}` — person
+
+`204`, also when it was not a favourite.
+
+## Packs
+
+A pack is a named set of documents.
+
+```json
+{ "id": "…", "name": "Бетоны", "visibility": "organization", "owner": { "id": "…", "name": "Анна" }, "mine": true,
+  "sharedWith": [ { "id": "…", "name": "…" } ],
+  "documents": [ { "id": "…", "designation": "…", "title": "…", "section": "…", "status": "indexed" } ] }
+```
+
+- `visibility`: as for marks, plus `everyone` — a pack of the administrators («для всех»): no `owner` (null), seen by every admitted person and, while anonymous reading is on, by anonymous readers.
+- `sharedWith` is filled for the owner only; empty for everyone else.
+- `documents` by designation (or title); a document gone from the library stays with `status: "missing"`.
+- Changed by its owner; a pack `everyone` by any administrator. The people it is shared with only read it.
+
+### `GET /api/packs` — reader
+
+Visible packs by name. An anonymous reader sees `everyone` packs only.
+
+### `POST /api/packs` — person
+
+Body `{ "name", "visibility"?, "sharedWith"? }`; `visibility` defaults to `private`. `201` `{ "id": "…" }`.
+
+Errors: `403 not-owner` (`everyone` by a non-administrator); `400 pack-invalid`: name empty or over 120 characters after trimming, unknown visibility, `sharedWith` naming someone not admitted or removed.
+
+### `PATCH /api/packs/{id}` — person, who can change it
+
+Body `{ "name"?, "visibility"?, "sharedWith"? }`. `204`. A pack does not move into or out of `everyone` (`400 pack-invalid`): make a new one.
+
+Errors: `404 not-found`; `403 not-owner`; `400 pack-invalid`.
+
+### `DELETE /api/packs/{id}` — person, who can change it
+
+`204`. Errors: `404 not-found`; `403 not-owner`.
+
+### `PUT /api/packs/{id}/documents/{documentId}` — person, who can change it
+
+Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pack or document); `403 not-owner`.
+
+### `DELETE /api/packs/{id}/documents/{documentId}` — person, who can change it
+
+`204`, also when the document was not in it. Errors: `404 not-found`; `403 not-owner`.
+
+## Library administration
+
+### `GET /api/admin/state` — admin
+
+```json
+{
+  "scan": { "running": false, "total": 4, "done": 4, "current": null, "startedAt": "…", "finishedAt": "…",
+            "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "error": null } },
+  "counts": { "indexed": 3, "scan": 1, "unsupported": 0, "missing": 0 },
+  "pages": 3, "databaseBytes": 8140467, "libraryBytes": 42962, "scanMinutes": 10
+}
+```
+
+- `scan`: the running scan (`total`, `done`, `current` file) and the last one. `last` is null before the first scan. `last.error`: `library-unavailable` (the folder is missing or empty while documents are indexed: nothing was changed), `scan-stopped` (the service stopped), `scan-failed` (see the log).
+- `counts`: documents by status.
+- `libraryBytes`: the size of the files in the library (a ZIP counted once).
+
+### `GET /api/admin/problems?status=` — admin
+
+Documents that are `scan` or `unsupported`, last read first. `status=scan` or `status=unsupported` narrows it; any other value is ignored.
+
+```json
+[ { "path": "СН РК 1.03-00-2022.pdf", "entry": null, "status": "scan", "reason": "no text layer", "indexedAt": "…" } ]
+```
+
+### `GET /api/admin/problems.csv?status=` — admin
+
+The same list as `kodex-problems.csv` (UTF-8 with BOM, for Excel): `path,entry,status,reason,indexedAt`.
+
+### `POST /api/admin/scan` — admin
+
+Starts a scan now; it runs on after the request ends. `202`. Errors: `409 scan-running`.
+
+### `GET /api/admin/settings` — admin
+
+```json
+{ "name": "Kodex", "anonymousRead": false, "ssoAccess": "list", "scanMinutes": 10 }
+```
+
+### `PUT /api/admin/settings` — admin
+
+The whole object, every field required (a missing one must not quietly switch anonymous reading off). `204`.
+
+- `name`: 1–120 characters after trimming.
+- `anonymousRead`: anyone who reaches the instance reads the norms without signing in.
+- `ssoAccess`: `all` (anyone from VITRUVIUS sign-in gets in) or `list` (they wait for an administrator).
+- `scanMinutes`: 1–1440, minutes between scans of the library.
+
+Errors: `400 settings-invalid`.
+
+## Configuration
+
+Environment variables of the image (everything else is in the settings above):
+
+| Variable | Default | |
+|---|---|---|
+| `ConnectionStrings__Kodex` | — | PostgreSQL connection string |
+| `Kodex__Library` | `/library` | the library folder, read-only |
+| `Kodex__Identity__Authority` | empty | VITRUVIUS sign-in server; empty = keys only, Kodex connects nowhere |
+| `Kodex__Identity__Audience` | `kodex` | the audience VITRUVIUS tokens must have |
+
+Commands of the image: `migrate` (brings the database schema up to date, then exits), `admin add "<name>"` (an administrator with a key, printed once), `admin add --account <sub> "<name>"` (an administrator who signs in with that VITRUVIUS account).

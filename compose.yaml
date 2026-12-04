@@ -1,0 +1,47 @@
+# Kodex: the database, a one-off migration, then the service. Settings come from .env next to this file (INSTALL.md).
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kodex
+      POSTGRES_USER: kodex
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - kodex-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kodex -d kodex"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Brings the database schema up to the image's version, then exits; the service starts only after it succeeded.
+  migrate:
+    image: ghcr.io/vitruvius-software/kodex:latest
+    build: .
+    command: ["migrate"]
+    environment:
+      ConnectionStrings__Kodex: Host=db;Database=kodex;Username=kodex;Password=${POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  kodex:
+    image: ghcr.io/vitruvius-software/kodex:latest
+    build: .
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__Kodex: Host=db;Database=kodex;Username=kodex;Password=${POSTGRES_PASSWORD}
+      # Empty = sign-in with access keys only, and Kodex connects nowhere.
+      Kodex__Identity__Authority: ${KODEX_IDENTITY_AUTHORITY:-}
+    ports:
+      - "${KODEX_PORT:-8080}:8080"
+    # The organization's documents, read-only: Kodex never changes them.
+    volumes:
+      - ${KODEX_LIBRARY:?set KODEX_LIBRARY in .env}:/library:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  kodex-db:

@@ -1,0 +1,157 @@
+# Installing Kodex
+
+Kodex is a service for normative documents: it reads your organization's folder of norms, finds them by designation and by text, and serves them to your staff. The documents stay on your server: Kodex only reads the folder and never changes anything in it.
+
+Russian version (primary): [INSTALL.ru.md](INSTALL.ru.md).
+
+## Requirements
+
+- A Linux server with Docker Engine and Docker Compose v2 (the `docker compose` command). Windows or macOS with Docker Desktop works too.
+- 2 GB of memory, 2 cores. Disk for the database: about as much as the text of the documents (usually less than the files themselves).
+- The document folder, reachable on the server. A network share must be mounted on the server **before** Docker starts.
+- Port 8080 free (another port is set in `.env`, see below).
+
+## Install
+
+1. Make a folder for Kodex and download `compose.yaml` into it:
+
+   ```sh
+   sudo mkdir -p /opt/kodex && cd /opt/kodex
+   sudo curl -fsSLO https://raw.githubusercontent.com/VITRUVIUS-Software/Kodex/main/compose.yaml
+   ```
+
+2. Create a `.env` file next to it. `KODEX_LIBRARY` is the full path to the document folder, `POSTGRES_PASSWORD` a long random database password:
+
+   ```sh
+   sudo tee .env <<EOF
+   KODEX_LIBRARY=/srv/norms
+   POSTGRES_PASSWORD=$(openssl rand -hex 24)
+   EOF
+   ```
+
+   Another port instead of 8080: add the line `KODEX_PORT=8090`.
+
+3. Start:
+
+   ```sh
+   sudo docker compose up -d
+   ```
+
+   This starts the database, then the `migrate` step (prepares the database and exits), then Kodex itself. Kodex reads the folder right after it starts; then it goes through it every 10 minutes and reads only new and changed files.
+
+4. Check:
+
+   ```sh
+   sudo docker compose ps -a      # db and kodex running, migrate exited (0)
+   curl http://localhost:8080/health   # Healthy
+   ```
+
+## The first administrator
+
+```sh
+sudo docker compose run --rm kodex admin add "Ivan Petrov"
+```
+
+The command prints an access key like `kdx_…`. **It is shown only once**: keep it in a password manager. With this key the administrator signs in to Kodex and adds the other staff. A lost key can be replaced: another administrator issues a new one, or add one more administrator with the same command.
+
+Check the key by reading the library state:
+
+```sh
+curl -H "Authorization: Bearer kdx_YOUR_KEY" http://localhost:8080/api/admin/state
+```
+
+In the answer, `counts` shows how many documents were read (`indexed`), how many turned out to be scans (`scan`), and how many could not be read (`unsupported`).
+
+## Putting documents in the folder
+
+- Formats: PDF, DOCX, DOC, HTML, and ZIP archives of them (Kodex reads the files inside an archive; the archive stays in the folder as it is).
+- A first-level subfolder is a section: `Concrete/…`, `Reinforcement/…`.
+- Start the file name with the document's designation, then the title:
+
+  ```
+  Бетоны/ГОСТ 10180-2012 Бетоны. Методы определения прочности по контрольным образцам.pdf
+  Пожарная безопасность/СП РК 2.02-101-2022 Пожарная безопасность зданий и сооружений.docx
+  ```
+
+  Kodex finds the designation at the start of the name itself: ГОСТ, ГОСТ Р, СТ РК, СП, СП РК, СН РК, СНиП, ISO, EN, СТО and others.
+
+- If the file name cannot be changed, put a description next to it: a JSON file with the same name plus `.json`:
+
+  `Арматура/scan_0457.pdf.json`
+
+  ```json
+  { "designation": "ГОСТ 34028-2016", "title": "Прокат арматурный для железобетонных конструкций", "section": "Арматура" }
+  ```
+
+  Any field can be left out; it then comes from the file name and the folder. Save the file as UTF-8.
+
+- To replace a document, put the new file under the same name. A document deleted from the folder leaves the search at the next pass; staff notes on it are kept.
+- To go through the folder now instead of waiting 10 minutes ("Scan now"):
+
+  ```sh
+  curl -X POST -H "Authorization: Bearer kdx_YOUR_KEY" http://localhost:8080/api/admin/scan
+  ```
+
+## "Scans" and "Not read"
+
+The administrator sees two lists of problem files (also as an Excel file: `/api/admin/problems.csv`).
+
+**Scans** are PDFs with only pictures of pages and no text layer. Kodex cannot find a single word in them, so they do not show up in search. What to do: find an electronic version of the document with text, or recognise the scan (OCR) in a PDF program, and put the result under the same name.
+
+**Not read** are files Kodex could not open. The list gives the reason. Common cases:
+
+- the file is damaged or password-protected: open it and save it again as PDF or DOCX;
+- a RAR archive: unpack it or repack it as ZIP;
+- an unknown format (XLS, a picture and so on): not a document to search, it can be taken out of the folder;
+- the file was being copied during the pass: nothing to do, it is read at the next pass.
+
+If the document folder is not reachable (the network drive did not mount), Kodex leaves what it has read untouched and waits for the next pass. The log shows `library-unavailable`:
+
+```sh
+sudo docker compose logs kodex
+```
+
+## Signing in with VITRUVIUS
+
+By default staff sign in with access keys. For them to sign in with their VITRUVIUS account, add the address of the VITRUVIUS sign-in server you were given to `.env`:
+
+```sh
+KODEX_IDENTITY_AUTHORITY=https://vitruvius-sign-in-server-address
+```
+
+and restart: `sudo docker compose up -d`. This is the only outgoing connection Kodex makes; without this line Kodex connects nowhere.
+
+A new person waits after their first sign-in until an administrator admits them. The settings can let in everyone who has an account. To add an administrator who signs in with VITRUVIUS (`<sub>` is the id of their account):
+
+```sh
+sudo docker compose run --rm kodex admin add --account <sub> "Ivan Petrov"
+```
+
+## Updating
+
+```sh
+cd /opt/kodex
+sudo docker compose pull && sudo docker compose up -d
+```
+
+The database is updated by itself (the `migrate` step) before the new version starts.
+
+## Backup
+
+Only the database needs copying: it holds the staff, keys, notes, norm packs and settings. The documents stay in the organization's folder; back them up as usual.
+
+```sh
+cd /opt/kodex
+sudo docker compose exec -T db pg_dump -U kodex -Fc kodex > kodex-$(date +%F).dump
+```
+
+Restoring from a copy:
+
+```sh
+sudo docker compose exec -T db pg_restore -U kodex -d kodex --clean --if-exists < kodex-2026-12-04.dump
+sudo docker compose restart kodex
+```
+
+## Access from outside the network
+
+Kodex answers over HTTP on port 8080. If it is reached from outside the local network, put it behind your organization's HTTPS proxy: access keys travel in every request.
