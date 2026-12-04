@@ -7,3 +7,7 @@ TestResults/
 Kodex.Tests/
 design/
 docs/
+Kodex.Web/node_modules/
+Kodex.Web/dist/
+Kodex.Web/.angular/
+Kodex/wwwroot/

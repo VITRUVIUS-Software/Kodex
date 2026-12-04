@@ -17,7 +17,7 @@ An expected refusal is `application/problem+json` with the code in `detail`:
 { "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1", "title": "Bad Request", "status": 400, "detail": "query-invalid", "traceId": "…" }
 ```
 
-Clients translate `detail`; `title` is for people reading logs. The framework refuses some requests before Kodex sees them, with no code: a body that is not valid JSON or has fields of the wrong type (`400`), a `limit` that is not an integer (`400`), a page in `…/pages/{page}` that is not an integer (`404`, no body).
+Clients translate `detail`; `title` is for people reading logs. The framework refuses some requests before Kodex sees them, with no code: a body that is not valid JSON or has fields of the wrong type (`400`), a `limit` that is not an integer (`400`). A path under `/api` that no endpoint answers, with any method (also a page in `…/pages/{page}` that is not an integer), is `404 not-found`; a `GET` of any other path without a file extension answers the web app's `index.html`.
 
 | Code | Status | Where |
 |---|---|---|

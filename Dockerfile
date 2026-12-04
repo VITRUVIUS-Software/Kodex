@@ -1,5 +1,14 @@
 # The service image: docker build -t kodex .
 # compose.yaml runs `migrate` in it first, then starts it (INSTALL.md).
+
+# The web app; the lockfile first, so the install is cached until a package changes.
+FROM node:22-alpine AS web
+WORKDIR /web
+COPY Kodex.Web/package.json Kodex.Web/package-lock.json ./
+RUN npm ci
+COPY Kodex.Web/ ./
+RUN npm run build
+
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 # The solution-wide build files first, so a restore is cached until a package changes.
@@ -16,6 +25,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app .
+# The service answers the app's files and index.html for its routes (Program.cs).
+COPY --from=web /web/dist/kodex-web/browser wwwroot/
 # soffice writes a profile under HOME; the non-root user must own it.
 ENV HOME=/tmp
 # Without an appsettings file every request and SQL command is logged; keep the framework to warnings, Kodex's own lines stay.
