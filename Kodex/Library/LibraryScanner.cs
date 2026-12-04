@@ -108,7 +108,7 @@ public sealed class LibraryScanner
         }
         this.state.Current = null;
         // What a folder could not list is not known to be gone.
-        this.seen.UnionWith(this.rows.Values.Where(d => unlisted.Any(folder => d.Path.StartsWith(folder, StringComparison.Ordinal))));
+        this.seen.UnionWith(this.rows.Values.Where(d => unlisted.Any(folder => folder == "." || d.Path.StartsWith(folder + "/", StringComparison.Ordinal))));
 
         var missing = 0;
         foreach (var document in this.rows.Values.Where(d => !this.seen.Contains(d) && d.Status != Document.Missing))
@@ -120,7 +120,11 @@ public sealed class LibraryScanner
             await this.WriteAsync(document, [], cancellationToken);
             missing++;
         }
-        return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, missing, null);
+        return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, missing, null)
+        {
+            // A clean scan with unseen files must not look clean to the administrator.
+            Unlisted = unlisted.Order(StringComparer.Ordinal).Take(ScanSummary.MaxUnlisted).ToList(),
+        };
     }
 
     /// <summary>Called with each file before it is read; lets a test drop the share at a given file.</summary>
@@ -142,7 +146,7 @@ public sealed class LibraryScanner
     }
 
     // Documents only: catalogue (_meta) and sidecar JSONs describe them, and the catalogue may say a file is skipped (price collections).
-    // Also the folders ("" is the root, else "a/b/") whose listing broke off: what was listed before the break is still scanned.
+    // Also the folders ("." is the root, else "a/b") whose listing broke off: what was listed before the break is still scanned.
     private (List<(string Path, string Relative, FileMetadata Meta)> Files, List<string> Unlisted) Files()
     {
         var metadata = SourceMetadata.Load(this.library, this.logger);
@@ -172,9 +176,8 @@ public sealed class LibraryScanner
             {
                 // Linux takes a name of at most 255 bytes (about 127 Cyrillic letters), NTFS up to 255 letters: a longer name
                 // on a share ends the listing of its folder with "Input/output error", and the files after it go unseen too.
-                var relative = folder == this.library ? "" : Path.GetRelativePath(this.library, folder).Replace('\\', '/') + "/";
                 this.logger.LogWarning(e, "Library folder \"{Folder}\" was not listed to the end; a file name there may be longer than 255 bytes", folder);
-                unlisted.Add(relative);
+                unlisted.Add(Path.GetRelativePath(this.library, folder).Replace('\\', '/'));
             }
         }
         var files = paths

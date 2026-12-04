@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json.Nodes;
 using Kodex.Library;
 using Kodex.Tests.Testing;
@@ -67,22 +69,49 @@ public sealed class AdminTests
             state.Finish(new ScanSummary(0, 0, 0, 0, 0, null));
         }
 
-        using var accepted = await client.PostAsync("/api/admin/scan", null, Ct);
-        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
-        JsonNode scanned;
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        do
-        {
-            await Task.Delay(50, Ct);
-            scanned = await ReadAsync(client, "/api/admin/state");
-        }
-        while (scanned["scan"]!["running"]!.GetValue<bool>() && DateTime.UtcNow < deadline);
-        Assert.False(scanned["scan"]!["running"]!.GetValue<bool>());
+        var scanned = await ScanAsync(client);
         Assert.Equal(1, scanned["scan"]!["last"]!["indexed"]!.GetValue<int>());
+        Assert.Empty(scanned["scan"]!["last"]!["unlisted"]!.AsArray());
         Assert.Equal(1, scanned["counts"]!["indexed"]!.GetValue<int>());
         Assert.Equal(1, scanned["pages"]!.GetValue<int>());
         Assert.True(scanned["databaseBytes"]!.GetValue<long>() > 0);
         Assert.True(scanned["libraryBytes"]!.GetValue<long>() > 0);
+    }
+
+    [Fact]
+    public async Task State_names_the_folders_the_scan_could_not_list()
+    {
+        // Under Linux a file name over 255 bytes breaks its folder's listing; a folder denied by an ACL breaks the same way.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the folder is made unlistable with a Windows ACL");
+        await using var library = await LibraryApp.StartAsync(this.database, anonymousRead: false);
+        library.Folder.AddUnlisted(Path.Combine("МЧС", "b.pdf"), LibraryFolder.Pdf("Text of a norm in a folder"));
+        library.Folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        var (_, key) = await library.App.AddPersonAsync("Админ папок", admin: true);
+        using var client = library.App.Client(key);
+
+        if (OperatingSystem.IsWindows())
+        {
+            var directory = new DirectoryInfo(Path.Combine(library.Folder.Path, "МЧС"));
+            var deny = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+            var security = directory.GetAccessControl();
+            security.AddAccessRule(deny);
+            directory.SetAccessControl(security);
+            JsonNode scanned;
+            try
+            {
+                scanned = await ScanAsync(client);
+            }
+            finally
+            {
+                security.RemoveAccessRule(deny);
+                directory.SetAccessControl(security);
+            }
+
+            var last = scanned["scan"]!["last"]!;
+            Assert.Null(last["error"]);
+            Assert.Equal(1, last["indexed"]!.GetValue<int>());
+            Assert.Equal(["МЧС"], last["unlisted"]!.AsArray().Select(f => f!.GetValue<string>()));
+        }
     }
 
     [Fact]
@@ -277,6 +306,23 @@ public sealed class AdminTests
             using var restored = await client.PutAsJsonAsync("/api/admin/settings", before, Ct);
             Assert.Equal(HttpStatusCode.NoContent, restored.StatusCode);
         }
+    }
+
+    // Asks for a scan and waits until it is over; returns the state then.
+    private static async Task<JsonNode> ScanAsync(HttpClient client)
+    {
+        using var accepted = await client.PostAsync("/api/admin/scan", null, Ct);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        JsonNode scanned;
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        do
+        {
+            await Task.Delay(50, Ct);
+            scanned = await ReadAsync(client, "/api/admin/state");
+        }
+        while (scanned["scan"]!["running"]!.GetValue<bool>() && DateTime.UtcNow < deadline);
+        Assert.False(scanned["scan"]!["running"]!.GetValue<bool>());
+        return scanned;
     }
 
     private static async Task<JsonNode> ReadAsync(HttpClient client, string path)
