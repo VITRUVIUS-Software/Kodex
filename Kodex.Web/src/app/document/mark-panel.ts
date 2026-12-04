@@ -38,6 +38,8 @@ export class MarkPanel {
   protected readonly note = linkedSignal({ source: this.draft, computation: () => '' });
   protected readonly share = linkedSignal<string | null, Share>({ source: this.draft, computation: privately });
   protected readonly problem = signal('');
+  /** A request is on its way: a second press of «Сохранить пометку» would add the mark twice. */
+  protected readonly busy = signal(false);
 
   protected add(quote: string): void {
     const note = this.note().trim();
@@ -51,13 +53,19 @@ export class MarkPanel {
   }
 
   private run(request: Observable<unknown>, done: () => void): void {
+    if (this.busy()) return;
     this.problem.set('');
+    this.busy.set(true);
     request.subscribe({
       next: () => {
+        this.busy.set(false);
         done();
         this.changed.emit();
       },
-      error: (e) => this.problem.set(errorText(e)),
+      error: (e) => {
+        this.busy.set(false);
+        this.problem.set(errorText(e));
+      },
     });
   }
 }

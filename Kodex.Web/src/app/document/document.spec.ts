@@ -466,6 +466,21 @@ describe('Document page', () => {
       expect(page.querySelector('.draft')).toBeNull();
     });
 
+    it('posts a new mark once however many times «Сохранить пометку» is pressed, and lets a refusal be sent again', async () => {
+      await open('/documents/d1?page=83');
+      await selectText('сжатом бетоне');
+      await click(button('С заметкой'));
+      const save = button('Сохранить пометку', page.querySelector('.draft')!)!;
+      save.click();
+      save.click();
+      const post = http.expectOne((r) => r.method === 'POST' && r.url === '/api/marks');
+      http.verify();
+      post.flush({ detail: 'mark-invalid' }, { status: 400, statusText: '' });
+      await settle();
+      await click(button('Сохранить пометку', page.querySelector('.draft')!));
+      http.expectOne((r) => r.method === 'POST' && r.url === '/api/marks');
+    });
+
     it('drops the new mark on «Отмена»', async () => {
       await open('/documents/d1?page=83');
       await selectText('сжатом бетоне');
@@ -578,6 +593,20 @@ describe('Document page', () => {
       await settle();
       expect(cards()[0].querySelector('textarea')).toBeNull();
       expect(cards()[0].textContent).not.toContain('для КЖ');
+    });
+
+    it('patches a mark once however many times «Сохранить» is pressed', async () => {
+      await open('/documents/d1?page=83');
+      await click(button('Изменить', cards()[0]));
+      const save = button('Сохранить', cards()[0])!;
+      save.click();
+      save.click();
+      const patch = http.expectOne((r) => r.method === 'PATCH' && r.url === '/api/marks/m1');
+      http.verify();
+      patch.flush({ detail: 'mark-invalid' }, { status: 400, statusText: '' });
+      await settle();
+      await click(button('Сохранить', cards()[0]));
+      http.expectOne((r) => r.method === 'PATCH' && r.url === '/api/marks/m1');
     });
 
     it('deletes after a confirmation', async () => {

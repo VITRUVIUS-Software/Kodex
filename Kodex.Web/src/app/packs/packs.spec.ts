@@ -179,6 +179,22 @@ describe('Packs page', () => {
       expect(page.querySelector('h1')?.textContent).toContain('Новый пак');
     });
 
+    it('posts once however many times «Создать» is pressed, and lets a refused name be sent again', async () => {
+      await open('/packs/m1');
+      await click(button('Новый пак'));
+      type(dialog().querySelector('input')!, 'x');
+      await settle();
+      const create = button('Создать', dialog())!;
+      create.click();
+      create.click();
+      const post = http.expectOne((r) => r.method === 'POST');
+      http.verify();
+      post.flush({ detail: 'pack-invalid' }, { status: 400, statusText: '' });
+      await settle();
+      await click(button('Создать', dialog()));
+      http.expectOne((r) => r.method === 'POST');
+    });
+
     it('shows the problem of a refused name and keeps the dialog', async () => {
       await open('/packs/m1');
       await click(button('Новый пак'));

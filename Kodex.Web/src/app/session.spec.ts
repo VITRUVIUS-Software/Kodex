@@ -138,6 +138,20 @@ describe('session', () => {
     });
   });
 
+  describe('load() again', () => {
+    it('keeps who is signed in when /api/me fails for a reason other than the key', async () => {
+      localStorage.setItem('kodex.key', 'kdx_abc');
+      await boot(info());
+      const again = session.load();
+      http.expectOne('/api/info').flush(info());
+      await tick();
+      http.expectOne('/api/me').flush(null, { status: 500, statusText: 'Server Error' });
+      await again;
+      expect(session.me()).toEqual(person());
+      expect(localStorage.getItem('kodex.key')).toBe('kdx_abc');
+    });
+  });
+
   describe('a revoked key on a cold start', () => {
     it('keeps the deep link as the return url', async () => {
       TestBed.inject(Location).go('/documents/1?page=2');

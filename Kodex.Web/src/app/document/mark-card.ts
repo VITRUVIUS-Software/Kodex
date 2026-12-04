@@ -44,6 +44,8 @@ export class MarkCard {
   protected readonly note = signal('');
   protected readonly share = signal<Share>({ visibility: 'private', sharedWith: [] });
   protected readonly problem = signal('');
+  /** A request is on its way: a second press of «Сохранить» (or a delete) would send it twice. */
+  protected readonly busy = signal(false);
   protected readonly visibilities = visibilities;
 
   protected date(iso: string): string {
@@ -85,13 +87,19 @@ export class MarkCard {
   }
 
   private run(request: ReturnType<Api['deleteMark']>, done: () => void): void {
+    if (this.busy()) return;
     this.problem.set('');
+    this.busy.set(true);
     request.subscribe({
       next: () => {
+        this.busy.set(false);
         done();
         this.changed.emit();
       },
-      error: (e) => this.problem.set(errorText(e)),
+      error: (e) => {
+        this.busy.set(false);
+        this.problem.set(errorText(e));
+      },
     });
   }
 }

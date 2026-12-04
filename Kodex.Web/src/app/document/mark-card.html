@@ -31,7 +31,7 @@
       <textarea rows="3" placeholder="Заметка" aria-label="Заметка" maxlength="4000" [value]="note()" (input)="note.set($any($event.target).value)"></textarea>
       <kdx-share-picker [(value)]="share" />
       <div class="actions">
-        <button type="submit" class="primary">Сохранить</button>
+        <button type="submit" class="primary" [disabled]="busy()">Сохранить</button>
         <button type="button" (click)="editing.set(false)">Отмена</button>
       </div>
     </form>

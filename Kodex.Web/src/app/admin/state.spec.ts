@@ -157,9 +157,15 @@ describe('State page', () => {
       await open();
       const warn = page.querySelector('.unlisted')!;
       expect(warn.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-        'Не удалось прочитать список файлов в папках: ГОСТ/Бетоны, СП РК. Обычно мешает имя файла длиннее 255 байт — переименуйте файл.',
+        'Не удалось прочитать список файлов в папках: /library/ГОСТ/Бетоны, /library/СП РК. Обычно мешает имя файла длиннее 255 байт — переименуйте файл.',
       );
-      expect(warn.querySelector('.mono')?.textContent).toBe('ГОСТ/Бетоны, СП РК');
+      expect(warn.querySelector('.mono')?.textContent).toBe('/library/ГОСТ/Бетоны, /library/СП РК');
+    });
+
+    it('names the folders as paths of the library: the root as /library, the others under it', async () => {
+      state.scan.last!.unlisted = ['.', 'ГОСТ/Бетоны'];
+      await open();
+      expect(page.querySelector('.unlisted .mono')?.textContent).toBe('/library, /library/ГОСТ/Бетоны');
     });
 
     it('has no warning when every folder was listed', async () => {
