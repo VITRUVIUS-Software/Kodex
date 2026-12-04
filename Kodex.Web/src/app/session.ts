@@ -45,6 +45,15 @@ export class Session {
     }
   }
 
+  /** Asks who the key belongs to again (the person may have lost the administrator's rights meanwhile). */
+  async reloadMe(): Promise<void> {
+    try {
+      this._me.set(await firstValueFrom(this.api.me()));
+    } catch {
+      // A 401 has already sent the visitor to sign-in (see authInterceptor); any other failure keeps what is known.
+    }
+  }
+
   async signIn(key: string): Promise<'ok' | 'bad-key' | 'not-admitted'> {
     this._waiting.set(false);
     try {
@@ -99,6 +108,12 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         // Before the first navigation (a cold start) the address bar holds the deep link, not the router.
         const url = router.navigated ? router.url : location.path(true) || '/';
         if (!url.startsWith('/sign-in')) void router.navigate(['/sign-in'], { queryParams: { return: url } });
+      }
+      // An admin call refused without a code: the person is not an administrator (any more); the admin layout was built on a stale `me`.
+      if (e instanceof HttpErrorResponse && e.status === 403 && !e.error?.detail && req.url.startsWith('/api/admin/')) {
+        void session.reloadMe().then(() => {
+          if (session.signedIn() && !session.me()?.admin) void router.navigateByUrl('/search');
+        });
       }
       return throwError(() => e);
     }),

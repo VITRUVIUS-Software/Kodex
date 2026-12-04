@@ -78,6 +78,33 @@ describe('session', () => {
     });
   });
 
+  describe('an administrator demoted in an open tab (403 without a code on an admin call)', () => {
+    const adminCall = async (from: string) => {
+      localStorage.setItem('kodex.key', 'kdx_abc');
+      await boot(info(), person(true));
+      await router.navigateByUrl(from);
+      TestBed.inject(HttpClient).get('/api/admin/people').subscribe({ error: () => {} });
+      http.expectOne('/api/admin/people').flush(null, { status: 403, statusText: 'Forbidden' });
+      await tick();
+    };
+
+    it('reloads me and goes to search when the person is not an administrator any more', async () => {
+      await adminCall('/marks');
+      http.expectOne('/api/me').flush(person(false));
+      await vi.waitFor(() => expect(session.me()?.admin).toBe(false));
+      await vi.waitFor(() => expect(router.url).toBe('/search'));
+      expect(localStorage.getItem('kodex.key')).toBe('kdx_abc');
+    });
+
+    it('stays where it is when the person is still an administrator', async () => {
+      await adminCall('/marks');
+      http.expectOne('/api/me').flush(person(true));
+      await tick();
+      expect(session.me()?.admin).toBe(true);
+      expect(router.url).toBe('/marks');
+    });
+  });
+
   describe('a person who waits for admission (403 not-admitted)', () => {
     it('in an open tab: the key is dropped and the visitor goes to sign-in with the return url', async () => {
       localStorage.setItem('kodex.key', 'kdx_abc');
@@ -91,8 +118,8 @@ describe('session', () => {
 
     it('any other 403 leaves the key alone', async () => {
       localStorage.setItem('kodex.key', 'kdx_abc');
-      TestBed.inject(HttpClient).get('/api/admin/state').subscribe({ error: () => {} });
-      http.expectOne('/api/admin/state').flush(null, { status: 403, statusText: 'Forbidden' });
+      TestBed.inject(HttpClient).get('/api/marks').subscribe({ error: () => {} });
+      http.expectOne('/api/marks').flush({ detail: 'not-owner' }, { status: 403, statusText: 'Forbidden' });
       await tick();
       expect(localStorage.getItem('kodex.key')).toBe('kdx_abc');
       expect(session.waiting()).toBe(false);
