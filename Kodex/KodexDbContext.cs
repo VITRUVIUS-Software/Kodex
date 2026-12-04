@@ -1,5 +1,6 @@
 using Kodex.Library;
 using Kodex.Marks;
+using Kodex.Packs;
 using Kodex.People;
 using Kodex.Platform;
 using Microsoft.EntityFrameworkCore;
@@ -72,6 +73,31 @@ public sealed class KodexDbContext : DbContext
             favorite.HasKey(f => new { f.PersonId, f.DocumentId });
             favorite.HasOne<Person>().WithMany().HasForeignKey(f => f.PersonId).OnDelete(DeleteBehavior.Restrict);
             favorite.HasOne<Document>().WithMany().HasForeignKey(f => f.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<Pack>(pack =>
+        {
+            pack.ToTable("packs", t =>
+            {
+                t.HasCheckConstraint("ck_packs_visibility", "visibility in ('private', 'organization', 'people', 'everyone')");
+                t.HasCheckConstraint("ck_packs_shared_with", "visibility = 'people' or cardinality(shared_with) = 0");
+                // A pack «для всех» belongs to the administrators; every other pack to one person.
+                t.HasCheckConstraint("ck_packs_owner", "(owner_id is null) = (visibility = 'everyone')");
+            });
+            pack.HasKey(p => p.Id);
+            pack.HasOne<Person>().WithMany().HasForeignKey(p => p.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            pack.PrimitiveCollection(p => p.SharedWith).ElementType().HasConversion<IdConverter>();
+            pack.Property(p => p.Name).HasMaxLength(Pack.NameLength);
+            pack.HasIndex(p => p.OwnerId);
+        });
+        modelBuilder.Entity<PackDocument>(entry =>
+        {
+            entry.ToTable("pack_documents");
+            entry.HasKey(e => new { e.PackId, e.DocumentId });
+            // The rows go with their pack; documents and people are never deleted.
+            entry.HasOne<Pack>().WithMany().HasForeignKey(e => e.PackId).OnDelete(DeleteBehavior.Cascade);
+            entry.HasOne<Document>().WithMany().HasForeignKey(e => e.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            entry.HasOne<Person>().WithMany().HasForeignKey(e => e.AddedBy).OnDelete(DeleteBehavior.Restrict);
+            entry.HasIndex(e => e.DocumentId);
         });
         modelBuilder.Entity<Settings>(settings =>
         {

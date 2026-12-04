@@ -21,6 +21,9 @@ public sealed class Mark : IShared
 
     public Id OwnerId { get; init; }
 
+    // A mark always has an owner; only packs «для всех» have none.
+    Id? IShared.OwnerId => this.OwnerId;
+
     public string Visibility { get; set; } = Kodex.Visibility.Private;
 
     /// <summary>Who sees it when <see cref="Visibility"/> is <see cref="Kodex.Visibility.People"/>; empty otherwise.</summary>

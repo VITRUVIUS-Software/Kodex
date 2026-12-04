@@ -2,6 +2,7 @@ using Kodex;
 using Kodex.Library;
 using Kodex.Marks;
 using Kodex.Norms;
+using Kodex.Packs;
 using Kodex.People;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -64,6 +65,7 @@ app.MapInfo();
 app.MapNorms();
 app.MapPeople();
 app.MapMarks();
+app.MapPacks();
 
 app.Run();
 

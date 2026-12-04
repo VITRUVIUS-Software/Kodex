@@ -77,4 +77,6 @@ public static class PersonClaims
         Id.TryParse(principal.FindFirst(Person.Claim)?.Value, out var id) ? id : null;
 
     internal static bool IsAdmitted(this ClaimsPrincipal principal) => principal.HasClaim(c => c.Type == Person.AdmittedClaim);
+
+    internal static bool IsAdmin(this ClaimsPrincipal principal) => principal.HasClaim(c => c.Type == Person.AdminClaim);
 }
