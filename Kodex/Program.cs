@@ -1,5 +1,6 @@
 using Kodex;
 using Kodex.Library;
+using Kodex.Marks;
 using Kodex.Norms;
 using Kodex.People;
 using Microsoft.AspNetCore.Authentication;
@@ -62,6 +63,7 @@ app.MapHealthChecks("/health").AllowAnonymous();
 app.MapInfo();
 app.MapNorms();
 app.MapPeople();
+app.MapMarks();
 
 app.Run();
 

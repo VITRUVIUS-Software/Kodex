@@ -23,7 +23,7 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     // Every test starts from an empty index: rows of an earlier test would be "missing" in this folder.
     public async ValueTask InitializeAsync()
     {
-        await this.database.QueryAsync<int>("delete from kodex.pages; delete from kodex.documents; select 0");
+        await this.database.QueryAsync<int>("delete from kodex.marks; delete from kodex.favorites; delete from kodex.pages; delete from kodex.documents; select 0");
     }
 
     public ValueTask DisposeAsync() => this.app.DisposeAsync();

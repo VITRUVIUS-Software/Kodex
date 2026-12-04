@@ -29,10 +29,12 @@ public sealed class LibraryApp : IAsyncDisposable
 
     public HttpClient Client => this.client ??= this.app.CreateClient();
 
+    public WebApplicationFactory<Program> App => this.app;
+
     /// <summary>Empties the index and sets anonymous reading before the app answers anything, so no stale settings are cached.</summary>
     public static async Task<LibraryApp> StartAsync(KodexDatabase database, bool anonymousRead)
     {
-        await database.QueryAsync<int>($"delete from kodex.pages; delete from kodex.documents; update kodex.settings set anonymous_read = {anonymousRead}; select 0");
+        await database.QueryAsync<int>($"delete from kodex.marks; delete from kodex.favorites; delete from kodex.pages; delete from kodex.documents; update kodex.settings set anonymous_read = {anonymousRead}; select 0");
         return new LibraryApp(database);
     }
 
@@ -43,6 +45,8 @@ public sealed class LibraryApp : IAsyncDisposable
     }
 
     public async Task<string> IdOf(string sha) => (await this.database.QueryAsync<Guid>($"select id from kodex.documents where sha256 = '{sha}'")).ToString();
+
+    public Task ExecuteAsync(string sql) => this.database.QueryAsync<int>(sql + "; select 0");
 
     public Task<HttpResponseMessage> GetAsync(string path) => this.Client.GetAsync(path, Ct);
 

@@ -1,4 +1,5 @@
 using Kodex.Library;
+using Kodex.Marks;
 using Kodex.People;
 using Kodex.Platform;
 using Microsoft.EntityFrameworkCore;
@@ -47,6 +48,30 @@ public sealed class KodexDbContext : DbContext
             person.HasIndex(p => p.KeyHash).IsUnique();
             // One person per VITRUVIUS account: two first requests at once must not make two.
             person.HasIndex(p => p.AccountId).IsUnique();
+        });
+        modelBuilder.Entity<Mark>(mark =>
+        {
+            mark.ToTable("marks", t =>
+            {
+                t.HasCheckConstraint("ck_marks_visibility", "visibility in ('private', 'organization', 'people')");
+                t.HasCheckConstraint("ck_marks_shared_with", "visibility = 'people' or cardinality(shared_with) = 0");
+            });
+            mark.HasKey(m => m.Id);
+            // Documents and people are never deleted (missing, removed), so a mark never loses what it points to.
+            mark.HasOne<Document>().WithMany().HasForeignKey(m => m.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            mark.HasOne<Person>().WithMany().HasForeignKey(m => m.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            mark.PrimitiveCollection(m => m.SharedWith).ElementType().HasConversion<IdConverter>();
+            mark.Property(m => m.Quote).HasMaxLength(Mark.QuoteLength);
+            mark.Property(m => m.Note).HasMaxLength(Mark.NoteLength);
+            mark.HasIndex(m => new { m.DocumentId, m.Page });
+            mark.HasIndex(m => m.OwnerId);
+        });
+        modelBuilder.Entity<Favorite>(favorite =>
+        {
+            favorite.ToTable("favorites");
+            favorite.HasKey(f => new { f.PersonId, f.DocumentId });
+            favorite.HasOne<Person>().WithMany().HasForeignKey(f => f.PersonId).OnDelete(DeleteBehavior.Restrict);
+            favorite.HasOne<Document>().WithMany().HasForeignKey(f => f.DocumentId).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<Settings>(settings =>
         {
