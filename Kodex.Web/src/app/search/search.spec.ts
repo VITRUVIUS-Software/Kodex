@@ -19,7 +19,8 @@ const hit = (documentId: string, page: number, snippet = `текст ${O}сло�
 
 const pack = (id: string, name: string, docs: string[]): Pack => ({
   id, name, visibility: 'organization', owner: null, mine: false, sharedWith: [],
-  documents: docs.map((d) => ({ id: d, designation: null, title: d, section: '', status: 'indexed' as const })),
+  // An id with «!» in front is a document gone from the library.
+  documents: docs.map((d) => ({ id: d.replace('!', ''), designation: null, title: d, section: '', status: d.startsWith('!') ? ('missing' as const) : ('indexed' as const) })),
 });
 
 const sections: Section[] = [{ section: 'Бетоны', count: 5 }, { section: 'Пожарная безопасность', count: 2 }];
@@ -46,6 +47,8 @@ describe('Search page', () => {
   const searches = () => http.match((r) => r.url === '/api/norms/search');
   /** The search requests `open` answered. */
   let asked: TestRequest[] = [];
+  /** The marks and favourites requests `open` answered. */
+  let personal = 0;
 
   /** Opens the page; answers the requests it makes at once. */
   async function open(url: string, answer: { hits?: Hit[]; packs?: Pack[]; me?: boolean; favorites?: Favorite[]; marks?: Mark[] } = {}) {
@@ -63,8 +66,9 @@ describe('Search page', () => {
     await new Promise((r) => setTimeout(r));
     http.match('/api/packs').forEach((r) => r.flush(answer.packs ?? []));
     http.match((r) => r.url === '/api/norms/sections').forEach((r) => r.flush(sections));
-    http.match('/api/favorites').forEach((r) => r.flush(answer.favorites ?? []));
-    http.match('/api/marks').forEach((r) => r.flush(answer.marks ?? []));
+    const mine = [...http.match('/api/favorites'), ...http.match('/api/marks')];
+    personal = mine.length;
+    mine.forEach((r) => r.flush(r.request.url === '/api/marks' ? (answer.marks ?? []) : (answer.favorites ?? [])));
     asked = searches();
     asked.forEach((r) => r.flush(answer.hits ?? []));
     await shown;
@@ -81,7 +85,12 @@ describe('Search page', () => {
 
   it('sends nothing for an empty box', async () => {
     await open('/search');
-    expect(http.match(() => true)).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
+  it('sends nothing for a box that is blank after trimming', async () => {
+    await open('/search?q=%20%20');
+    expect(asked).toEqual([]);
   });
 
   it('asks with limit 50 and the chosen pack and section', async () => {
@@ -122,13 +131,29 @@ describe('Search page', () => {
     expect(link.querySelectorAll('b').length).toBe(1);
   });
 
+  it('shows the text of a snippet as it is, without spaces added around the parts', async () => {
+    await open('/search?q=слой', { hits: [hit('a', 1, `слой, ${O}толщина${C} бетона`), hit('b', 1, `${O}бетон${C}ный < & x`)] });
+    const links = [...page.querySelectorAll('.hit a')].map((a) => a.textContent);
+    expect(links).toEqual(['слой, толщина бетона', 'бетонный < & x']);
+  });
+
+  it('asks to narrow the query when the answer is as long as the limit', async () => {
+    await open('/search?q=слой', { hits: Array.from({ length: 50 }, (_, i) => hit('d' + i, 1)) });
+    expect(text()).toContain('Показаны первые 50 мест — уточните запрос');
+  });
+
+  it('does not ask for that when the answer is shorter', async () => {
+    await open('/search?q=слой', { hits: [hit('a', 1)] });
+    expect(text()).not.toContain('уточните запрос');
+  });
+
   it('says so when nothing is found', async () => {
     await open('/search?q=слой');
     expect(text()).toContain('Ничего не нашлось. Попробуйте обозначение без года или другие слова.');
   });
 
   it('lists the visible packs with their documents and picks one into the address', async () => {
-    await open('/search?q=слой', { hits: [hit('a', 1)], packs: [pack('k1', 'Базовый', ['a', 'b']), pack('k2', 'СТО', ['c'])] });
+    await open('/search?q=слой', { hits: [hit('a', 1)], packs: [pack('k1', 'Базовый', ['a', 'b', '!gone']), pack('k2', 'СТО', ['c'])] });
     const labels = [...page.querySelectorAll('.filters label')].map((l) => l.textContent?.replace(/\s+/g, ' ').trim());
     expect(labels).toContain('Везде');
     expect(labels).toContain('Базовый 2');
@@ -162,6 +187,7 @@ describe('Search page', () => {
       expect(text()).not.toContain('Только с моими пометками');
       expect(text()).not.toContain('Только избранное');
       expect(page.querySelector('.star')).toBeNull();
+      expect(personal).toBe(0);
     });
   });
 

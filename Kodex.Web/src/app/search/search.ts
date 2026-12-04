@@ -10,6 +10,8 @@ import { groupHits, snippetParts } from './snippet';
 
 /** Hits shown per card; the rest is one click away in the document. */
 const PER_CARD = 2;
+/** Hits asked for: the most the API gives. */
+const LIMIT = 50;
 
 @Component({
   selector: 'kdx-search',
@@ -39,6 +41,7 @@ export class Search {
   protected readonly favoriteIds = signal(new Set<string>());
 
   protected readonly PER_CARD = PER_CARD;
+  protected readonly LIMIT = LIMIT;
   /** Parts are rendered by interpolation only: nothing of a norm reaches innerHTML. */
   protected readonly snippetParts = snippetParts;
   protected readonly plural = plural;
@@ -51,6 +54,8 @@ export class Search {
     return groupHits(hits);
   });
   protected readonly total = computed(() => this.groups().reduce((n, g) => n + g.hits.length, 0));
+  /** The answer is as long as it can be: there may be more places than shown. */
+  protected readonly capped = computed(() => (this.hits()?.length ?? 0) >= LIMIT);
   /** False while the box is empty or the request failed: then there is no «nothing found» to say. */
   protected readonly asked = computed(() => this.hits() !== null);
 
@@ -69,7 +74,7 @@ export class Search {
           const q = (p.get('q') ?? '').trim();
           if (!q) return of(null);
           this.loading.set(true);
-          return this.api.search(q, { limit: 50, pack: p.get('pack') ?? undefined, section: p.get('section') ?? undefined }).pipe(
+          return this.api.search(q, { limit: LIMIT, pack: p.get('pack') ?? undefined, section: p.get('section') ?? undefined }).pipe(
             catchError((e) => {
               this.problem.set(errorText(e));
               return of(null);
@@ -105,6 +110,11 @@ export class Search {
         error: () => undefined,
       });
     }
+  }
+
+  /** Search finds indexed documents only, so only they count. */
+  protected indexed(p: Pack): number {
+    return p.documents.filter((d) => d.status === 'indexed').length;
   }
 
   protected packsOf(documentId: string): Pack[] {
