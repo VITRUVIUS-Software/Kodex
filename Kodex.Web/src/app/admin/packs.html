@@ -32,7 +32,7 @@
         <p class="bad" role="alert">{{ dialogProblem() }}</p>
       }
       <div class="actions">
-        <button type="submit" class="btn primary" [disabled]="!name().trim()">Создать</button>
+        <button type="submit" class="btn primary" [disabled]="!name().trim() || busy()">Создать</button>
         <button type="button" class="btn" (click)="naming.set(false)">Отмена</button>
       </div>
     </form>

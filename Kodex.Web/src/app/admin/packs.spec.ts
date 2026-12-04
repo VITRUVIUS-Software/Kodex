@@ -118,4 +118,19 @@ describe('Admin packs page', () => {
     await settle();
     expect(dialog().textContent).toContain('название от 1 до 120 знаков');
   });
+
+  it('makes one pack however many times the button is pressed', async () => {
+    await open();
+    button('Новый пак для всех')!.click();
+    await settle();
+    const input = dialog().querySelector('input')!;
+    input.value = 'Сейсмика';
+    input.dispatchEvent(new Event('input'));
+    await settle();
+    const create = button('Создать', dialog())!;
+    create.click();
+    create.click();
+    http.expectOne((r) => r.method === 'POST' && r.url === '/api/packs').flush({ id: 'e3' }, { status: 201, statusText: '' });
+    await settle();
+  });
 });

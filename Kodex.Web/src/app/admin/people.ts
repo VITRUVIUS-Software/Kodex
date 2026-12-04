@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmPopup } from 'primeng/confirmpopup';
 import { Dialog } from 'primeng/dialog';
-import { Observable, map, switchMap, tap } from 'rxjs';
+import { Observable, switchMap, tap } from 'rxjs';
 import { AdminPerson, Api, PersonChange, Settings } from '../api';
 import { copyText } from '../clipboard';
 import { errorText } from '../errors';
@@ -39,6 +39,7 @@ export class People {
   protected readonly name = signal('');
   protected readonly note = signal('');
   protected readonly dialogProblem = signal('');
+  protected readonly busy = signal(false);
 
   protected readonly when = when;
 
@@ -62,29 +63,53 @@ export class People {
     this.change(this.api.changePerson(p.id, body));
   }
 
+  /** A key is shown as soon as the service gives it: the old one is already dead, so a failed refresh of the list must not lose it. */
   protected add(): void {
     const name = this.name().trim();
-    if (!name) return;
+    if (!name || this.busy()) return;
     this.dialogProblem.set('');
+    this.busy.set(true);
     const note = this.note().trim();
-    this.api
-      .addPerson(note ? { name, note } : { name })
-      .pipe(switchMap((made) => this.fetch().pipe(map(() => made.key))))
-      .subscribe({
-        next: (key) => {
-          this.adding.set(false);
-          this.show({ name, key, replaced: false });
-        },
-        error: (e) => this.dialogProblem.set(errorText(e)),
-      });
+    this.api.addPerson(note ? { name, note } : { name }).subscribe({
+      next: (made) => {
+        this.busy.set(false);
+        this.adding.set(false);
+        this.show({ name, key: made.key, replaced: false });
+        this.refresh();
+      },
+      error: (e) => {
+        this.busy.set(false);
+        this.dialogProblem.set(errorText(e));
+      },
+    });
   }
 
-  protected renew(p: AdminPerson): void {
-    this.problem.set('');
-    this.api.newKey(p.id).pipe(switchMap((made) => this.fetch().pipe(map(() => made.key)))).subscribe({
-      next: (key) => this.show({ name: p.name, key, replaced: true }),
-      error: (e) => this.problem.set(errorText(e)),
-    });
+  protected renew(p: AdminPerson, event: Event): void {
+    this.ask(
+      event,
+      `Выдать новый ключ «${p.name}»? Старый ключ перестанет работать сразу — и в браузере, и в Kaska Studio.`,
+      'Выдать',
+      () => {
+        this.problem.set('');
+        this.api.newKey(p.id).subscribe({
+          next: (made) => {
+            // One's own old key is dead too: keep the session on the new one, or the next request signs the admin out.
+            if (this.isMe(p)) this.session.replaceKey(made.key);
+            this.show({ name: p.name, key: made.key, replaced: true });
+            this.refresh();
+          },
+          error: (e) => this.problem.set(errorText(e)),
+        });
+      },
+    );
+  }
+
+  protected isMe(p: AdminPerson): boolean {
+    return p.id === this.session.me()?.id;
+  }
+
+  private refresh(): void {
+    this.fetch().subscribe({ error: (e) => this.problem.set(errorText(e)) });
   }
 
   private show(key: NewKey): void {
