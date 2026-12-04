@@ -232,6 +232,86 @@ namespace Kodex.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Kodex.Packs.Pack", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.PrimitiveCollection<Guid[]>("SharedWith")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("shared_with");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("visibility");
+
+                    b.HasKey("Id")
+                        .HasName("pk_packs");
+
+                    b.HasIndex("OwnerId")
+                        .HasDatabaseName("ix_packs_owner_id");
+
+                    b.ToTable("packs", "kodex", t =>
+                        {
+                            t.HasCheckConstraint("ck_packs_owner", "(owner_id is null) = (visibility = 'everyone')");
+
+                            t.HasCheckConstraint("ck_packs_shared_with", "visibility = 'people' or cardinality(shared_with) = 0");
+
+                            t.HasCheckConstraint("ck_packs_visibility", "visibility in ('private', 'organization', 'people', 'everyone')");
+                        });
+                });
+
+            modelBuilder.Entity("Kodex.Packs.PackDocument", b =>
+                {
+                    b.Property<Guid>("PackId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pack_id");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
+
+                    b.Property<Guid>("AddedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("added_by");
+
+                    b.HasKey("PackId", "DocumentId")
+                        .HasName("pk_pack_documents");
+
+                    b.HasIndex("AddedBy")
+                        .HasDatabaseName("ix_pack_documents_added_by");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_pack_documents_document_id");
+
+                    b.ToTable("pack_documents", "kodex");
+                });
+
             modelBuilder.Entity("Kodex.People.Person", b =>
                 {
                     b.Property<Guid>("Id")
@@ -381,6 +461,39 @@ namespace Kodex.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_marks_people_owner_id");
+                });
+
+            modelBuilder.Entity("Kodex.Packs.Pack", b =>
+                {
+                    b.HasOne("Kodex.People.Person", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_packs_people_owner_id");
+                });
+
+            modelBuilder.Entity("Kodex.Packs.PackDocument", b =>
+                {
+                    b.HasOne("Kodex.People.Person", null)
+                        .WithMany()
+                        .HasForeignKey("AddedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pack_documents_people_added_by");
+
+                    b.HasOne("Kodex.Library.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pack_documents_documents_document_id");
+
+                    b.HasOne("Kodex.Packs.Pack", null)
+                        .WithMany()
+                        .HasForeignKey("PackId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pack_documents_packs_pack_id");
                 });
 #pragma warning restore 612, 618
         }

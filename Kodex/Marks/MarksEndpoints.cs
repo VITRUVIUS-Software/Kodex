@@ -69,7 +69,7 @@ public static class MarksEndpoints
             return NotFound();
         }
         var visibility = input.Visibility ?? Visibility.Private;
-        var sharedWith = await SharedWithAsync(database, visibility, input.SharedWith ?? [], cancellationToken);
+        var sharedWith = await Visibility.SharedWithAsync(database, visibility, input.SharedWith ?? [], cancellationToken);
         if (input.Page < 1 || input.Page > pageCount || string.IsNullOrWhiteSpace(input.Quote) || input.Quote.Length > Mark.QuoteLength
             || input.Note?.Length > Mark.NoteLength || sharedWith is null)
         {
@@ -104,7 +104,7 @@ public static class MarksEndpoints
         // Only a new list is checked: someone on the kept one may have been removed since, and a note edit must not fail for it.
         var sharedWith = change.SharedWith is null && visibility == Visibility.People
             ? mark.SharedWith
-            : await SharedWithAsync(database, visibility, change.SharedWith ?? [], cancellationToken);
+            : await Visibility.SharedWithAsync(database, visibility, change.SharedWith ?? [], cancellationToken);
         if (change.Note?.Length > Mark.NoteLength || sharedWith is null)
         {
             return Invalid();
@@ -142,23 +142,6 @@ public static class MarksEndpoints
         return mark is null ? (null, NotFound())
             : mark.OwnerId != me ? (null, Result.Fail("not-owner").ToProblem(StatusCodes.Status403Forbidden))
             : (mark, null);
-    }
-
-    /// <summary>The list to keep for <paramref name="visibility"/>, or null when it is not valid: only admitted, present people can be named.</summary>
-    private static async Task<Id[]?> SharedWithAsync(KodexDbContext database, string visibility, Id[] sharedWith, CancellationToken cancellationToken)
-    {
-        if (visibility is not (Visibility.Private or Visibility.Organization or Visibility.People))
-        {
-            return null;
-        }
-        // Outside "people" the list means nothing: kept empty, so a later switch to "people" does not reveal the mark to a forgotten list.
-        if (visibility != Visibility.People)
-        {
-            return [];
-        }
-        var ids = sharedWith.Distinct().ToArray();
-        var known = await database.Set<Person>().CountAsync(p => ids.Contains(p.Id) && p.Admitted && !p.Removed, cancellationToken);
-        return known == ids.Length ? ids : null;
     }
 
     private static async Task<IResult> FavoritesAsync(ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)

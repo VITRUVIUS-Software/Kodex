@@ -211,6 +211,9 @@ public sealed class MarksTests
         await using var world = await World.StartAsync(this.database);
         var (removedId, _) = await world.Library.App.AddPersonAsync("Ушедший");
         await world.Library.ExecuteAsync($"update kodex.people set removed = true where id = '{removedId}'");
+        // Waiting on the list, or taken off it: hidden exactly like a removed owner.
+        var (waitingId, _) = await world.Library.App.AddPersonAsync("Ждущий");
+        await world.Library.ExecuteAsync($"update kodex.people set admitted = false where id = '{waitingId}'");
         var viewer = world.BId;
         var other = world.CId;
         (Id Owner, string Visibility, Id[] SharedWith, bool Expected)[] cases =
@@ -225,6 +228,8 @@ public sealed class MarksTests
             (other, "unknown", [viewer], false),
             (removedId, Visibility.Organization, [], false),
             (removedId, Visibility.People, [viewer], false),
+            (waitingId, Visibility.Organization, [], false),
+            (waitingId, Visibility.People, [viewer], false),
         ];
 
         await using var scope = world.Library.App.Services.CreateAsyncScope();
@@ -240,8 +245,8 @@ public sealed class MarksTests
             }
             database.Add(mark);
             await database.SaveChangesAsync(Ct);
-            var removed = owner == removedId;
-            Assert.True(expected == Visibility.CanSee(viewer, owner, removed, visibility, sharedWith), $"memory: {owner} {visibility}");
+            var hidden = owner == removedId || owner == waitingId;
+            Assert.True(expected == Visibility.CanSee(viewer, owner, hidden, visibility, sharedWith), $"memory: {owner} {visibility}");
             Assert.True(expected == await database.Set<Mark>().Where(m => m.Id == mark.Id).VisibleTo(database, viewer).AnyAsync(Ct), $"database: {owner} {visibility}");
         }
         // A removed owner does not see their own either.

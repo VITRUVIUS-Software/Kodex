@@ -34,7 +34,7 @@ public sealed class LibraryApp : IAsyncDisposable
     /// <summary>Empties the index and sets anonymous reading before the app answers anything, so no stale settings are cached.</summary>
     public static async Task<LibraryApp> StartAsync(KodexDatabase database, bool anonymousRead)
     {
-        await database.QueryAsync<int>($"delete from kodex.marks; delete from kodex.favorites; delete from kodex.pages; delete from kodex.documents; update kodex.settings set anonymous_read = {anonymousRead}; select 0");
+        await database.QueryAsync<int>($"delete from kodex.pack_documents; delete from kodex.packs; delete from kodex.marks; delete from kodex.favorites; delete from kodex.pages; delete from kodex.documents; update kodex.settings set anonymous_read = {anonymousRead}; select 0");
         return new LibraryApp(database);
     }
 

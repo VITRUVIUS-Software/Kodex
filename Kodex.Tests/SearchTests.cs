@@ -93,7 +93,7 @@ public sealed class SearchTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Pack_is_accepted_and_limit_caps_the_hits()
+    public async Task Limit_caps_the_hits()
     {
         var word = Word("подорожник");
         for (var n = 1; n <= 3; n++)
@@ -102,7 +102,7 @@ public sealed class SearchTests : IAsyncLifetime
         }
         await this.ScanAsync();
 
-        using var response = await this.library.GetAsync($"/api/norms/search?q={Uri.EscapeDataString(word)}&limit=2&pack={Guid.NewGuid()}");
+        using var response = await this.library.GetAsync($"/api/norms/search?q={Uri.EscapeDataString(word)}&limit=2");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(2, System.Text.Json.Nodes.JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsArray().Count);
