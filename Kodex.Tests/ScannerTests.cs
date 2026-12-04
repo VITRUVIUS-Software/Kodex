@@ -32,11 +32,16 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
 
     public void Dispose() => this.folder.Dispose();
 
-    private async Task<ScanSummary> ScanAsync(Action<string>? reading = null)
+    private async Task<ScanSummary> ScanAsync(Action<string>? reading = null, Func<DirectoryInfo, IEnumerable<FileSystemInfo>, IEnumerable<FileSystemInfo>>? listing = null)
     {
         await using var scope = this.app.Services.CreateAsyncScope();
         var scanner = scope.ServiceProvider.GetRequiredService<LibraryScanner>();
         scanner.Reading = reading;
+        if (listing is not null)
+        {
+            var real = scanner.Listing;
+            scanner.Listing = folder => listing(folder, real(folder));
+        }
         return await scanner.RunAsync(TestContext.Current.CancellationToken);
     }
 
@@ -313,6 +318,7 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     public async Task A_file_name_over_255_bytes_is_indexed()
     {
         // 140 Cyrillic letters are 280 bytes of UTF-8: NTFS takes the name (255 UTF-16 units), Linux would not (255 bytes).
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only NTFS takes a name over 255 bytes");
         var name = new string('Ж', 140) + ".pdf";
         this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
         this.folder.AddUnlisted(name, LibraryFolder.Pdf("Text of a norm with a very long name"));
@@ -323,6 +329,70 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         Assert.Empty(summary.Unlisted);
         Assert.Equal(["a.pdf", name], (await this.DocumentsAsync()).Select(d => d.Path));
         Assert.All(await this.DocumentsAsync(), d => Assert.Equal("indexed", d.Status));
+    }
+
+    [Fact]
+    public async Task Deletions_in_listed_folders_are_missing_while_another_folder_is_unlisted()
+    {
+        foreach (var name in new[] { "gone.pdf", "А/gone.pdf", "А/c.pdf", "Б/kept.pdf", "В/kept.pdf" })
+        {
+            this.folder.AddUnlisted(name, LibraryFolder.Pdf($"Some text of a building norm in file {name.Length}"));
+        }
+        await this.ScanAsync();
+        File.Delete(Path.Combine(this.folder.Path, "gone.pdf"));
+        File.Delete(Path.Combine(this.folder.Path, "А", "gone.pdf"));
+
+        // As Linux at a name over 255 bytes: the root breaks off before "Б" (after its child "А", listed to the end), "В" at once.
+        var summary = await this.ScanAsync(listing: (folder, entries) => folder.Name switch
+        {
+            "В" => Broken([]),
+            _ when Path.GetRelativePath(this.folder.Path, folder.FullName) == "." => Broken(entries.Where(e => e.Name != "Б")),
+            _ => entries,
+        });
+
+        Assert.Null(summary.Error);
+        Assert.Equal([".", "В"], summary.Unlisted);
+        // "А" was listed to the end, so its deletion counts; the root's own deletion is unknown, like what "Б" and "В" hold.
+        Assert.Equal(1, summary.Missing);
+        var status = (await this.DocumentsAsync()).ToDictionary(d => d.Path, d => d.Status);
+        Assert.Equal("missing", status["А/gone.pdf"]);
+        Assert.Equal("indexed", status["gone.pdf"]);
+        Assert.Equal("indexed", status["А/c.pdf"]);
+        Assert.Equal("indexed", status["Б/kept.pdf"]);
+        Assert.Equal("indexed", status["В/kept.pdf"]);
+
+        static IEnumerable<FileSystemInfo> Broken(IEnumerable<FileSystemInfo> before)
+        {
+            foreach (var entry in before)
+            {
+                yield return entry;
+            }
+            throw new IOException("Input/output error");
+        }
+    }
+
+    [Fact]
+    public async Task An_unreadable_sidecar_or_catalogue_does_not_stop_the_scan()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "FileShare.None locks the file only on Windows");
+        this.folder.Add(LibraryFolder.Sp, 10, 1, "СП РК 1", "Каталожное название", "a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        this.folder.AddUnlisted("ГОСТ 2-2000 Название из имени.pdf", LibraryFolder.Pdf("Some text of another building norm"));
+        this.folder.AddUnlisted("ГОСТ 2-2000 Название из имени.pdf.json", """{"title":"Из сайдкара"}"""u8.ToArray());
+        this.folder.Seal();
+
+        ScanSummary summary;
+        await using (new FileStream(Path.Combine(this.folder.Path, "_meta", "manifest.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        await using (new FileStream(Path.Combine(this.folder.Path, "ГОСТ 2-2000 Название из имени.pdf.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            summary = await this.ScanAsync();
+        }
+
+        // Read as if there were no catalogue and no sidecar: the names give designation and title.
+        Assert.Null(summary.Error);
+        Assert.Equal(2, summary.Indexed);
+        var documents = await this.DocumentsAsync();
+        Assert.Equal("a", documents.Single(d => d.Path.EndsWith("a.pdf", StringComparison.Ordinal)).Title);
+        Assert.Equal("Название из имени", documents.Single(d => d.Path.StartsWith("ГОСТ", StringComparison.Ordinal)).Title);
     }
 
     [Fact]

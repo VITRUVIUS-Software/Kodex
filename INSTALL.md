@@ -104,7 +104,7 @@ curl -X PUT -H "Authorization: Bearer kdx_ADMIN_KEY" -H "Content-Type: applicati
 
   Kodex finds the designation at the start of the name itself: ГОСТ, ГОСТ Р, СТ РК, СП, СП РК, СН РК, СНиП, ISO, EN, СТО and others. The title is the rest of the name after the designation.
 
-  A name longer than 255 bytes (about 127 Cyrillic letters) cannot be read in the container: Kodex does not see that file, nor the files after it in the same folder. The «State» page of the administrator screens names such a folder under the last scan. Shorten the file name.
+  A name longer than 255 bytes (about 127 Cyrillic letters, extension included) cannot be read in the container: Kodex does not see that file, nor the files after it in the same folder. The «State» page of the administrator screens names such a folder under the last scan. Shorten the file name.
 
 - If the file name cannot be changed, put a description next to it: a JSON file with the same name plus `.json`:
 
