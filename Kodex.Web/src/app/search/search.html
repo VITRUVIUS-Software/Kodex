@@ -6,7 +6,7 @@
       @for (p of packs(); track p.id) {
         <label>
           <input type="radio" name="pack" [checked]="pack() === p.id" (change)="choose({ pack: p.id, section: null })" />{{ p.name }}
-          <span class="n">{{ p.documents.length }}</span>
+          <span class="n">{{ indexed(p) }}</span>
         </label>
       }
     </section>
@@ -42,6 +42,9 @@
           {{ plural(groups().length, ['документе', 'документах', 'документах']) }}
           <small>сначала совпадения по обозначению, потом по тексту</small>
         </h1>
+        @if (capped()) {
+          <p class="cap">Показаны первые {{ LIMIT }} мест — уточните запрос</p>
+        }
         @for (g of groups(); track g.documentId) {
           <article>
             <div class="head">
@@ -68,13 +71,8 @@
               <div class="hit">
                 <span class="page">стр.<b>{{ h.page }}</b></span>
                 <a [routerLink]="['/documents', g.documentId]" [queryParams]="{ page: h.page, q: q() }">
-                  @for (part of snippetParts(h.snippet); track $index) {
-                    @if (part.hit) {
-                      <b>{{ part.text }}</b>
-                    } @else {
-                      {{ part.text }}
-                    }
-                  }
+                  <!-- one line: whitespace around an interpolation would show as spaces in the norm's text -->
+                  @for (part of snippetParts(h.snippet); track $index) {@if (part.hit) {<b>{{ part.text }}</b>} @else {{{ part.text }}}}
                 </a>
               </div>
             }
