@@ -36,6 +36,10 @@ public sealed class AdminTests
         Assert.Equal(HttpStatusCode.Forbidden, scan.StatusCode);
         using var add = await client.PostAsJsonAsync("/api/admin/people", new { name = "Х", note = "" }, Ct);
         Assert.Equal(HttpStatusCode.Forbidden, add.StatusCode);
+        using var put = await client.PutAsJsonAsync("/api/admin/settings", new { name = "Х", anonymousRead = true, ssoAccess = "all", scanMinutes = 10 }, Ct);
+        Assert.Equal(HttpStatusCode.Forbidden, put.StatusCode);
+        using var delete = await client.DeleteAsync($"/api/admin/people/{Guid.NewGuid()}", Ct);
+        Assert.Equal(HttpStatusCode.Forbidden, delete.StatusCode);
     }
 
     [Fact]
@@ -165,20 +169,23 @@ public sealed class AdminTests
         library.Folder.Add(LibraryFolder.Sp, 10, 1, "СП РК 1", "Т", "ok.pdf", LibraryFolder.Pdf("Heavy concrete, technical requirements and test methods"));
         library.Folder.Add(LibraryFolder.Sp, 10, 2, "СП РК 2", "Т", "скан.pdf", LibraryFolder.Pdf(""));
         library.Folder.AddUnlisted("заметки.xyz", [1, 2, 3]);
+        // A formula-looking name and a comma: the CSV must neither run the one nor split on the other.
+        library.Folder.AddUnlisted("=HYPERLINK(1, 2).xyz", [4, 5, 6]);
         library.Folder.Seal();
         await library.ScanAsync();
         var (_, key) = await library.App.AddPersonAsync("Админ проблем", admin: true);
         using var client = library.App.Client(key);
 
         var all = (await ReadAsync(client, "/api/admin/problems")).AsArray();
-        Assert.Equal(2, all.Count);
+        Assert.Equal(3, all.Count);
         var scan = all.Single(p => p!["status"]!.GetValue<string>() == "scan")!;
         Assert.Equal($"{LibraryFolder.Sp}/скан.pdf", scan["path"]!.GetValue<string>());
         Assert.Equal("no text layer", scan["reason"]!.GetValue<string>());
         Assert.Null(scan["entry"]);
         Assert.NotNull(scan["indexedAt"]);
-        var rar = all.Single(p => p!["status"]!.GetValue<string>() == "unsupported")!;
-        Assert.Equal("unknown format (unknown)", rar["reason"]!.GetValue<string>());
+        var unsupported = all.Single(p => p!["path"]!.GetValue<string>() == "заметки.xyz")!;
+        Assert.Equal("unsupported", unsupported["status"]!.GetValue<string>());
+        Assert.Equal("unknown format (unknown)", unsupported["reason"]!.GetValue<string>());
 
         var scans = (await ReadAsync(client, "/api/admin/problems?status=scan")).AsArray();
         Assert.Equal("scan", Assert.Single(scans)!["status"]!.GetValue<string>());
@@ -190,7 +197,8 @@ public sealed class AdminTests
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
         var lines = System.Text.Encoding.UTF8.GetString(bytes[3..]).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal("path,entry,status,reason,indexedAt", lines[0]);
-        Assert.Equal(3, lines.Length);
+        Assert.Equal(4, lines.Length);
+        Assert.Contains(lines, l => l.StartsWith("\"'=HYPERLINK(1, 2).xyz\",,unsupported,", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.StartsWith($"{LibraryFolder.Sp}/скан.pdf,,scan,no text layer,", StringComparison.Ordinal));
     }
 
@@ -221,6 +229,7 @@ public sealed class AdminTests
                 new { name = "  ", anonymousRead = false, ssoAccess = "all", scanMinutes = 10 },
                 new { name = new string('я', 121), anonymousRead = false, ssoAccess = "all", scanMinutes = 10 },
                 new { name = "ЦЛ", anonymousRead = false, ssoAccess = "some", scanMinutes = 10 },
+                new { name = "ЦЛ", ssoAccess = "all", scanMinutes = 10 },
             })
             {
                 using var refused = await client.PutAsJsonAsync("/api/admin/settings", invalid, Ct);

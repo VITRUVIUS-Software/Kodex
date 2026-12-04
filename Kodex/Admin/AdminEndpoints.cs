@@ -53,9 +53,20 @@ public static class AdminEndpoints
         return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray(), "text/csv; charset=utf-8", "kodex-problems.csv");
     }
 
-    // RFC 4180: quoted only when it has to be.
-    private static string Field(string? value) =>
-        value is null ? "" : value.AsSpan().IndexOfAny(",\"\r\n") >= 0 ? "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"" : value;
+    // A file name starting with = + - @ would run as a formula in Excel; the apostrophe makes it text.
+    private static string Field(string? value)
+    {
+        if (value is null)
+        {
+            return "";
+        }
+        if (value.Length > 0 && "=+-@\t\r".Contains(value[0], StringComparison.Ordinal))
+        {
+            value = "'" + value;
+        }
+        // RFC 4180: quoted only when it has to be.
+        return value.AsSpan().IndexOfAny(",\"\r\n") >= 0 ? "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"" : value;
+    }
 
     private static Task<List<Problem>> ProblemsOfAsync(string? status, KodexDbContext database, CancellationToken cancellationToken)
     {
@@ -68,33 +79,14 @@ public static class AdminEndpoints
             .Select(d => new Problem(d.Path, d.Entry, d.Status, d.Reason, d.IndexedAt)).ToListAsync(cancellationToken);
     }
 
-    private static IResult Scan(ScanState state, IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<ScanState> logger)
+    private static IResult Scan(ScanState state, IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<ScanLoop> logger)
     {
         if (!state.TryStart())
         {
             return Result.Fail("scan-running").ToProblem(StatusCodes.Status409Conflict);
         }
         // Not tied to the request: the admin's page may close, the scan goes on until the service stops.
-        _ = Task.Run(async () =>
-        {
-            var summary = new ScanSummary(0, 0, 0, 0, 0, "scan-stopped");
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                summary = await scope.ServiceProvider.GetRequiredService<LibraryScanner>().RunAsync(lifetime.ApplicationStopping);
-                logger.LogInformation("Manual library scan: {Summary}", summary);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                logger.LogError(e, "Manual library scan failed");
-                summary = summary with { Error = "scan-failed" };
-            }
-            finally
-            {
-                // Always, or the state would say "running" forever and refuse every later scan.
-                state.Finish(summary);
-            }
-        }, CancellationToken.None);
+        _ = Task.Run(() => ScanLoop.RunHeldAsync(scopes, state, logger, lifetime.ApplicationStopping), CancellationToken.None);
         return Results.Accepted();
     }
 }
