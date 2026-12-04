@@ -1,4 +1,5 @@
 using Kodex;
+using Kodex.Admin;
 using Kodex.Library;
 using Kodex.Marks;
 using Kodex.Norms;
@@ -66,6 +67,8 @@ app.MapNorms();
 app.MapPeople();
 app.MapMarks();
 app.MapPacks();
+app.MapAdmin();
+app.MapSettings();
 
 app.Run();
 
