@@ -1,0 +1,93 @@
+<div class="layout">
+  <aside class="filters" aria-label="Фильтры">
+    <section>
+      <h2 class="caps">Где искать</h2>
+      <label><input type="radio" name="pack" [checked]="!pack()" (change)="choose({ pack: null, section: null })" />Везде</label>
+      @for (p of packs(); track p.id) {
+        <label>
+          <input type="radio" name="pack" [checked]="pack() === p.id" (change)="choose({ pack: p.id, section: null })" />{{ p.name }}
+          <span class="n">{{ p.documents.length }}</span>
+        </label>
+      }
+    </section>
+    @if (sections().length) {
+      <section>
+        <h2 class="caps">Раздел</h2>
+        <label><input type="radio" name="section" [checked]="!section()" (change)="choose({ section: null })" />Все разделы</label>
+        @for (s of sections(); track s.section) {
+          <label>
+            <input type="radio" name="section" [checked]="section() === s.section" (change)="choose({ section: s.section })" />{{ s.section }}
+            <span class="n">{{ s.count }}</span>
+          </label>
+        }
+      </section>
+    }
+    @if (session.signedIn()) {
+      <section>
+        <h2 class="caps">Документ</h2>
+        <label><input type="checkbox" [checked]="onlyMarked()" (change)="onlyMarked.set(!onlyMarked())" />Только с моими пометками</label>
+        <label><input type="checkbox" [checked]="onlyFavorite()" (change)="onlyFavorite.set(!onlyFavorite())" />Только избранное</label>
+      </section>
+    }
+  </aside>
+
+  <div class="results">
+    @if (problem()) {
+      <p class="bad" role="alert">{{ problem() }}</p>
+    }
+    @if (asked()) {
+      @if (groups().length) {
+        <h1>
+          {{ total() }} {{ plural(total(), ['место', 'места', 'мест']) }} в {{ groups().length }}
+          {{ plural(groups().length, ['документе', 'документах', 'документах']) }}
+          <small>сначала совпадения по обозначению, потом по тексту</small>
+        </h1>
+        @for (g of groups(); track g.documentId) {
+          <article>
+            <div class="head">
+              <span class="mono">{{ g.designation }}</span>
+              <span class="tags">
+                @for (p of packsOf(g.documentId); track p.id) {
+                  <span class="chip"><i class="pi pi-box"></i>{{ p.name }}</span>
+                }
+                @if (session.signedIn()) {
+                  <button
+                    type="button"
+                    class="star"
+                    [attr.aria-pressed]="favoriteIds().has(g.documentId)"
+                    [attr.aria-label]="favoriteIds().has(g.documentId) ? 'Убрать из избранного' : 'В избранное'"
+                    (click)="toggleFavorite(g.documentId)"
+                  >
+                    <i class="pi" [class.pi-star-fill]="favoriteIds().has(g.documentId)" [class.pi-star]="!favoriteIds().has(g.documentId)"></i>
+                  </button>
+                }
+              </span>
+            </div>
+            <a class="title" [routerLink]="['/documents', g.documentId]" [queryParams]="{ q: q() }">{{ g.title }}</a>
+            @for (h of g.hits.slice(0, PER_CARD); track $index) {
+              <div class="hit">
+                <span class="page">стр.<b>{{ h.page }}</b></span>
+                <a [routerLink]="['/documents', g.documentId]" [queryParams]="{ page: h.page, q: q() }">
+                  @for (part of snippetParts(h.snippet); track $index) {
+                    @if (part.hit) {
+                      <b>{{ part.text }}</b>
+                    } @else {
+                      {{ part.text }}
+                    }
+                  }
+                </a>
+              </div>
+            }
+            @if (g.hits.length > PER_CARD) {
+              <a class="more" [routerLink]="['/documents', g.documentId]" [queryParams]="{ q: q() }">
+                Ещё {{ g.hits.length - PER_CARD }} {{ plural(g.hits.length - PER_CARD, ['место', 'места', 'мест']) }} в документе
+              </a>
+            }
+          </article>
+        }
+      } @else if (!loading()) {
+        <p class="none">Ничего не нашлось. Попробуйте обозначение без года или другие слова.</p>
+      }
+    }
+  </div>
+</div>

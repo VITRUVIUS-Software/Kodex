@@ -67,6 +67,21 @@ describe('App shell', () => {
     expect(text).toContain('АС');
   });
 
+  it('opens the search page with the words of the header box, and ignores an empty box', async () => {
+    const shell = await show('/search', null);
+    const router = TestBed.inject(Router);
+    const box = shell.querySelector('header input') as HTMLInputElement;
+    const form = shell.querySelector('header form') as HTMLFormElement;
+    box.value = '  ';
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    expect(router.url).toBe('/search');
+    box.value = ' защитный слой ';
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    expect(router.url).toBe('/search?q=%D0%B7%D0%B0%D1%89%D0%B8%D1%82%D0%BD%D1%8B%D0%B9%20%D1%81%D0%BB%D0%BE%D0%B9');
+  });
+
   it('has the sidebar in the admin part, and nothing around the sign-in page', async () => {
     const admin = await show('/admin/state', { id: 'p1', name: 'Нурланов Е.', admin: true });
     expect(admin.textContent).toContain('← В читалку');
