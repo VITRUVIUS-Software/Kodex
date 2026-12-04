@@ -1,0 +1,109 @@
+<div class="layout" [class.with-panel]="session.signedIn()">
+  <aside class="card">
+    <a class="back" [routerLink]="back">← К результатам поиска</a>
+    @if (doc(); as d) {
+      <div class="mono">{{ d.designation }}</div>
+      <h1>{{ d.title }}</h1>
+      <dl>
+        <dt>Раздел</dt>
+        <dd>{{ d.section || '—' }}</dd>
+        <dt>Страниц</dt>
+        <dd>{{ d.pageCount || '—' }}</dd>
+        <dt>Источник</dt>
+        <dd>
+          @if (d.sourceUrl) {
+            <a [href]="d.sourceUrl" target="_blank" rel="noopener noreferrer">{{ sourceHost() }}</a>
+          } @else {
+            —
+          }
+        </dd>
+        <dt>Формат</dt>
+        <dd>{{ format() }}</dd>
+      </dl>
+      <div class="buttons">
+        @if (session.signedIn()) {
+          <button type="button" [attr.aria-pressed]="favorite()" (click)="toggleFavorite()">
+            <i class="pi" [class.pi-star-fill]="favorite()" [class.pi-star]="!favorite()"></i>{{ favorite() ? 'В избранном' : 'В избранное' }}
+          </button>
+          <button type="button" aria-haspopup="true" (click)="packMenuPopup.toggle($event)"><i class="pi pi-box"></i>В пак</button>
+          <p-menu #packMenuPopup [model]="packMenu()" [popup]="true" appendTo="body" />
+        }
+        <button type="button" aria-label="Скачать оригинал" (click)="download()"><i class="pi pi-download"></i></button>
+      </div>
+      @if (holding().length) {
+        <h2 class="caps">В паках</h2>
+        <div class="packs">
+          @for (p of holding(); track p.id) {
+            <a class="chip" [routerLink]="['/packs', p.id]"><i class="pi pi-box"></i>{{ p.name }}</a>
+          }
+        </div>
+      }
+    }
+  </aside>
+
+  <section class="reading">
+    @if (problem()) {
+      <p class="bad" role="alert">{{ problem() }}</p>
+    }
+    @if (doc(); as d) {
+      <div class="bar">
+        @if (d.status === 'indexed') {
+          <button type="button" class="arrow" aria-label="Предыдущая страница" [disabled]="n() <= 1" (click)="go(n() - 1)"><i class="pi pi-chevron-left"></i></button>
+          <input #box class="number" type="number" min="1" [max]="d.pageCount" aria-label="Номер страницы" [value]="n()" (change)="go(+box.value, box)" />
+          <span class="of">из {{ d.pageCount }}</span>
+          <button type="button" class="arrow" aria-label="Следующая страница" [disabled]="n() >= d.pageCount" (click)="go(n() + 1)"><i class="pi pi-chevron-right"></i></button>
+          <form class="find" role="search" (submit)="$event.preventDefault(); search(findBox.value)">
+            <i class="pi pi-search"></i>
+            <input #findBox type="search" aria-label="Найти в документе" placeholder="Найти в документе" maxlength="200" [value]="find()" />
+          </form>
+        }
+        <button type="button" class="link" (click)="download()">Открыть оригинал</button>
+      </div>
+
+      @if (found(); as hits) {
+        <div class="found">
+          @for (h of hits; track $index) {
+            <!-- one line: whitespace around an interpolation would show as spaces in the norm's text -->
+            <button type="button" [class.here]="h.page === n()" (click)="go(h.page)"><span class="mono">стр. {{ h.page }}</span><span>@for (part of snippetParts(h.snippet); track $index) {@if (part.hit) {<b>{{ part.text }}</b>} @else {{{ part.text }}}}</span></button>
+          } @empty {
+            <p>В документе не нашлось.</p>
+          }
+        </div>
+      }
+
+      <div class="sheet">
+        <div class="sheet-head mono"><span>{{ d.designation }}</span><span>{{ d.status === 'indexed' ? n() : '' }}</span></div>
+        @if (d.status !== 'indexed') {
+          <div class="status">
+            @if (d.status === 'scan') {
+              <p><b>Скан.</b> В файле только изображения страниц, текста для чтения нет.</p>
+            } @else {
+              <p><b>Файл не прочитан.</b> {{ d.reason }}</p>
+            }
+            <button type="button" (click)="download()">Открыть оригинал</button>
+          </div>
+        } @else if (pageProblem()) {
+          <p class="bad">{{ pageProblem() }}</p>
+        } @else if (page()) {
+          <!-- one line: the text is rendered as it is, a mark is a <mark> around its part -->
+          <div #text class="text">@for (s of segments(); track $index) {@if (s.marks.length) {<mark [class.mine]="s.mine">{{ s.text }}</mark>} @else {{{ s.text }}}}</div>
+        }
+        @if (selection(); as sel) {
+          <div class="tools" role="toolbar" aria-label="Выделенный текст" [style.top.px]="sel.top" [style.left.px]="sel.left" (mousedown)="$event.preventDefault()">
+            @if (sel.quote.length > QUOTE_MAX) {
+              <span class="long">Слишком длинный фрагмент — до 2000 знаков</span>
+            } @else {
+              <button type="button" (click)="mark(sel.quote)"><i class="pi pi-bookmark"></i>Пометить</button>
+              <button type="button" (click)="withNote(sel.quote)"><i class="pi pi-plus"></i>С заметкой</button>
+            }
+            <button type="button" (click)="copy(sel.quote)"><i class="pi pi-copy"></i>Копировать с цитатой</button>
+          </div>
+        }
+      </div>
+    }
+  </section>
+
+  @if (session.signedIn() && doc()) {
+    <kdx-mark-panel [documentId]="doc()!.id" [page]="n()" [marks]="marks()" [missing]="missing()" [(draft)]="draft" (changed)="changed()" />
+  }
+</div>

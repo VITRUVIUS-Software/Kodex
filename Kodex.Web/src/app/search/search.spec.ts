@@ -93,6 +93,11 @@ describe('Search page', () => {
     expect(asked).toEqual([]);
   });
 
+  it('remembers its address for «К результатам поиска» of a document', async () => {
+    await open('/search?q=слой&pack=k1', { packs: [pack('k1', 'Базовый', [])] });
+    expect(sessionStorage.getItem('kodex.search')).toBe('/search?q=%D1%81%D0%BB%D0%BE%D0%B9&pack=k1');
+  });
+
   it('asks with limit 50 and the chosen pack and section', async () => {
     await open('/search?q=слой&pack=k1&section=Бетоны', { packs: [pack('k1', 'Базовый', [])] });
     expect(asked.length).toBe(1);

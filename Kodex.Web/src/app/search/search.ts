@@ -10,6 +10,8 @@ import { groupHits, snippetParts } from './snippet';
 
 /** Hits shown per card; the rest is one click away in the document. */
 const PER_CARD = 2;
+/** Where the address of the last search is kept, for «← К результатам поиска» of a document. */
+export const LAST_SEARCH = 'kodex.search';
 /** Hits asked for: the most the API gives. */
 const LIMIT = 50;
 
@@ -69,6 +71,7 @@ export class Search {
           this.pack.set(p.get('pack'));
           this.section.set(p.get('section'));
           this.problem.set('');
+          sessionStorage.setItem(LAST_SEARCH, this.router.url);
         }),
         switchMap((p) => {
           const q = (p.get('q') ?? '').trim();

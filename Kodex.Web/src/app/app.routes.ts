@@ -13,7 +13,8 @@ export const routes: Routes = [
     canActivate: [readerGuard],
     children: [
       { path: 'search', component: Search, title: 'Поиск' },
-      { path: 'documents/:id', component: Placeholder, title: 'Документ' },
+      // Loaded on first use: the reading page brings its own PrimeNG overlays.
+      { path: 'documents/:id', loadComponent: () => import('./document/document').then((m) => m.DocumentPage), title: 'Документ' },
       { path: 'packs', component: Placeholder, title: 'Паки' },
       { path: 'packs/:id', component: Placeholder, title: 'Пак' },
       { path: 'marks', component: Placeholder, title: 'Пометки', canActivate: [personGuard] },
