@@ -81,7 +81,9 @@ curl -H "Authorization: Bearer kdx_КЛЮЧ_АДМИНИСТРАТОРА" http:/
 Новые отправляются все четыре сразу: пропущенное поле — ошибка, а не «оставить как было».
 
 ```sh
-curl -X PUT -H "Authorization: Bearer kdx_КЛЮЧ_АДМИНИСТРАТОРА" -H "Content-Type: application/json"   -d '{"name":"Нормы лаборатории","anonymousRead":true,"ssoAccess":"list","scanMinutes":10}'   http://localhost:8080/api/admin/settings
+curl -X PUT -H "Authorization: Bearer kdx_КЛЮЧ_АДМИНИСТРАТОРА" -H "Content-Type: application/json" \
+  -d '{"name":"Нормы лаборатории","anonymousRead":true,"ssoAccess":"list","scanMinutes":10}' \
+  http://localhost:8080/api/admin/settings
 ```
 
 - `name` — название на странице входа;
