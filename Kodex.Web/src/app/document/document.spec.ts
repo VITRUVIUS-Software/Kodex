@@ -1,0 +1,488 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { Favorite, Hit, Info, Mark, Me, NormDocument, Pack, Page } from '../api';
+import { Session, authInterceptor } from '../session';
+import { DocumentPage } from './document';
+
+const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: true, sso: false };
+const me: Me = { id: 'p1', name: 'Асанов Серик', admin: false };
+
+const TEXT = '6.1 Изгиб < 2 & 3\n  напряжения в сжатом бетоне\nвторой абзац';
+
+const doc = (change: Partial<NormDocument> = {}): NormDocument => ({
+  id: 'd1', designation: 'СП РК EN 1992', title: 'Проектирование конструкций', section: 'Строительные конструкции',
+  sourceUrl: 'https://egfntd.kz/d/1', fileName: 'sp.pdf', entry: null, format: 'pdf', status: 'indexed', reason: null, pageCount: 225, ...change,
+});
+
+const mark = (id: string, change: Partial<Mark> = {}): Mark => ({
+  id, documentId: 'd1', page: 83, quote: 'напряжения в сжатом', note: null, visibility: 'private',
+  document: { designation: 'СП РК EN 1992', title: '', status: 'indexed' }, sharedWith: [], owner: { id: 'p1', name: 'Асанов Серик' },
+  mine: true, createdAt: '2026-12-02T10:00:00Z', ...change,
+});
+
+const pack = (id: string, name: string, change: Partial<Pack> = {}): Pack => ({
+  id, name, visibility: 'private', owner: { id: 'p1', name: '' }, mine: true, sharedWith: [], documents: [], ...change,
+});
+const inPack = [{ id: 'd1', designation: null, title: '', section: '', status: 'indexed' as const }];
+
+/** What the fake service answers to the GETs; tests change it before a reload. */
+interface State {
+  doc: NormDocument | { error: string };
+  text: string;
+  marks: Mark[];
+  packs: Pack[];
+  favorites: Favorite[];
+  hits: Hit[];
+}
+
+describe('Document page', () => {
+  let http: HttpTestingController;
+  let harness: RouterTestingHarness;
+  let page: HTMLElement;
+  let state: State;
+  /** Every GET the page made, by URL with its params. */
+  let asked: string[];
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    window.getSelection()?.removeAllRanges();
+    state = { doc: doc(), text: TEXT, marks: [], packs: [], favorites: [], hits: [] };
+    asked = [];
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        provideRouter([{ path: 'documents/:id', component: DocumentPage }, { path: 'search', children: [] }, { path: 'packs/:id', children: [] }]),
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    document.body.querySelectorAll('.p-menu, .p-confirmpopup, .p-select-overlay').forEach((e) => e.remove());
+    http.verify();
+  });
+
+  function respond(r: TestRequest): void {
+    const url = r.request.url;
+    asked.push(r.request.urlWithParams);
+    const pageMatch = /^\/api\/norms\/documents\/([^/]+)\/pages\/(\d+)$/.exec(url);
+    if (url === '/api/norms/documents/d1') {
+      if ('error' in state.doc) r.flush({ detail: state.doc.error }, { status: 404, statusText: '' });
+      else r.flush(state.doc);
+    } else if (pageMatch) {
+      const n = Number(pageMatch[2]);
+      const body: Page = { documentId: 'd1', designation: 'СП РК EN 1992', page: n, pageCount: 225, text: state.text };
+      if (localStorage.getItem('kodex.key')) body.marks = state.marks.filter((m) => m.page === n);
+      r.flush(body);
+    } else if (url === '/api/marks') r.flush(state.marks);
+    else if (url === '/api/packs') r.flush(state.packs);
+    else if (url === '/api/favorites') r.flush(state.favorites);
+    else if (url === '/api/norms/search') r.flush(state.hits);
+    else if (url === '/api/people') r.flush([{ id: 'p2', name: 'Ержанов Т.' }]);
+    else throw new Error('unexpected ' + url);
+  }
+
+  /** Answers the pending GETs until the page asks for nothing more. */
+  async function settle() {
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r));
+      http.match((r) => r.method === 'GET').forEach(respond);
+      harness.detectChanges();
+    }
+  }
+
+  async function open(url: string, who: 'anonymous' | Me = me) {
+    if (who !== 'anonymous') localStorage.setItem('kodex.key', 'kdx_abc');
+    const session = TestBed.inject(Session);
+    const loaded = session.load();
+    http.expectOne('/api/info').flush(info);
+    if (who !== 'anonymous') {
+      await new Promise((r) => setTimeout(r));
+      http.expectOne('/api/me').flush(who);
+    }
+    await loaded;
+    harness = await RouterTestingHarness.create();
+    const shown = harness.navigateByUrl(url);
+    await settle();
+    await shown;
+    page = harness.routeNativeElement as HTMLElement;
+    await settle();
+  }
+
+  const text = () => page.textContent ?? '';
+  const url = () => TestBed.inject(Router).url;
+  const button = (label: string, root: ParentNode = page) =>
+    [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label) as HTMLButtonElement | undefined;
+  const body = () => page.querySelector('.text') as HTMLElement;
+
+  async function click(el: HTMLElement | undefined) {
+    expect(el).toBeTruthy();
+    el!.click();
+    await settle();
+  }
+
+  /** Selects `quote` inside the page text (it must lie in one text node) and lets go of the mouse. */
+  async function selectText(quote: string, root: HTMLElement = body()) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const at = node.textContent!.indexOf(quote);
+      if (at >= 0) {
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + quote.length);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        await settle();
+        return;
+      }
+    }
+    throw new Error('no text ' + quote);
+  }
+
+  describe('reading', () => {
+    it('loads the card and the asked page, and shows the page text exactly as it is', async () => {
+      await open('/documents/d1?page=83');
+      expect(asked).toContain('/api/norms/documents/d1');
+      expect(asked).toContain('/api/norms/documents/d1/pages/83');
+      expect(body().textContent).toBe(TEXT);
+      expect(body().querySelector('b, mark')).toBeNull();
+    });
+
+    it('opens page 1 when the address has none', async () => {
+      await open('/documents/d1');
+      expect(asked).toContain('/api/norms/documents/d1/pages/1');
+    });
+
+    it('turns pages with the arrows and the number box, within 1…pageCount', async () => {
+      await open('/documents/d1?page=83');
+      await click(button('Следующая страница'));
+      expect(url()).toBe('/documents/d1?page=84');
+      await click(button('Предыдущая страница'));
+      expect(url()).toBe('/documents/d1?page=83');
+
+      const box = page.querySelector('input[aria-label="Номер страницы"]') as HTMLInputElement;
+      box.value = '999';
+      box.dispatchEvent(new Event('change'));
+      await settle();
+      expect(url()).toBe('/documents/d1?page=225');
+      expect(box.value).toBe('225');
+      box.value = '0';
+      box.dispatchEvent(new Event('change'));
+      await settle();
+      expect(url()).toBe('/documents/d1?page=1');
+      expect(button('Предыдущая страница')!.disabled).toBe(true);
+    });
+
+    it('shows a scan with its status and the download button instead of the text', async () => {
+      state.doc = doc({ status: 'scan', pageCount: 0, reason: null });
+      await open('/documents/d1');
+      expect(asked.some((a) => a.includes('/pages/'))).toBe(false);
+      expect(page.querySelector('.text')).toBeNull();
+      expect(page.querySelector('.status')?.textContent).toContain('Скан');
+      expect(button('Открыть оригинал', page.querySelector('.status')!)).toBeTruthy();
+    });
+
+    it('shows why an unsupported file could not be read', async () => {
+      state.doc = doc({ status: 'unsupported', pageCount: 0, reason: 'файл защищён паролем' });
+      await open('/documents/d1');
+      expect(page.querySelector('.status')?.textContent).toContain('файл защищён паролем');
+      expect(page.querySelector('.text')).toBeNull();
+    });
+
+    it('says when the document is not there', async () => {
+      state.doc = { error: 'not-found' };
+      await open('/documents/d1');
+      expect(text()).toContain('Такого нет, или он вам не виден.');
+    });
+
+    it('fills «Найти в документе» from ?q= and lists the pages found, a click jumps there', async () => {
+      state.hits = [
+        { documentId: 'd1', designation: null, title: '', section: '', page: 47, snippet: 'про слой < бетона' },
+        { documentId: 'd1', designation: null, title: '', section: '', page: 52, snippet: 'ещё слой' },
+      ];
+      await open('/documents/d1?page=3&q=слой');
+      expect((page.querySelector('input[aria-label="Найти в документе"]') as HTMLInputElement).value).toBe('слой');
+      expect(asked).toContain('/api/norms/search?q=%D1%81%D0%BB%D0%BE%D0%B9&limit=50&document=d1');
+      const found = [...page.querySelectorAll('.found button')];
+      expect(found.length).toBe(2);
+      expect(found[0].textContent).toContain('47');
+      expect(found[0].textContent).toContain('про слой < бетона');
+      expect(found[0].querySelector('b')?.textContent).toBe('слой');
+      await click(found[1] as HTMLElement);
+      expect(url()).toBe('/documents/d1?page=52&q=%D1%81%D0%BB%D0%BE%D0%B9');
+    });
+
+    it('searches the document from its box', async () => {
+      await open('/documents/d1?page=3');
+      const box = page.querySelector('input[aria-label="Найти в документе"]') as HTMLInputElement;
+      box.value = 'бетон';
+      box.form!.dispatchEvent(new Event('submit'));
+      await settle();
+      expect(url()).toBe('/documents/d1?page=3&q=%D0%B1%D0%B5%D1%82%D0%BE%D0%BD');
+      expect(text()).toContain('В документе не нашлось');
+    });
+  });
+
+  describe('the card', () => {
+    it('goes back to the last search', async () => {
+      sessionStorage.setItem('kodex.search', '/search?q=%D1%81%D0%BB%D0%BE%D0%B9&pack=k1');
+      await open('/documents/d1');
+      const back = [...page.querySelectorAll('a')].find((a) => a.textContent?.includes('К результатам поиска'));
+      expect(back?.getAttribute('href')).toBe('/search?q=%D1%81%D0%BB%D0%BE%D0%B9&pack=k1');
+    });
+
+    it('shows designation, title, section, pages, source and format', async () => {
+      await open('/documents/d1');
+      const card = page.querySelector('.card') as HTMLElement;
+      expect(card.querySelector('.mono')?.textContent).toContain('СП РК EN 1992');
+      expect(card.querySelector('h1')?.textContent).toContain('Проектирование конструкций');
+      const rows = [...card.querySelectorAll('dt')].map((dt) => `${dt.textContent?.trim()}: ${dt.nextElementSibling?.textContent?.trim()}`);
+      expect(rows).toEqual(['Раздел: Строительные конструкции', 'Страниц: 225', 'Источник: egfntd.kz', 'Формат: PDF, текстовый слой']);
+      expect(card.querySelector('dd a')?.getAttribute('href')).toBe('https://egfntd.kz/d/1');
+    });
+
+    it('shows no link when there is no source', async () => {
+      state.doc = doc({ sourceUrl: null, format: 'docx' });
+      await open('/documents/d1');
+      expect(page.querySelector('.card dd a')).toBeNull();
+      expect(text()).toContain('DOCX');
+    });
+
+    it('toggles the favourite', async () => {
+      await open('/documents/d1');
+      await click(button('В избранное'));
+      http.expectOne((r) => r.method === 'PUT' && r.url === '/api/favorites/d1').flush(null, { status: 204, statusText: '' });
+      await settle();
+      await click(button('В избранном'));
+      http.expectOne((r) => r.method === 'DELETE' && r.url === '/api/favorites/d1').flush(null, { status: 204, statusText: '' });
+      await settle();
+      expect(button('В избранное')).toBeTruthy();
+    });
+
+    it('knows a favourite on opening', async () => {
+      state.favorites = [{ documentId: 'd1', designation: null, title: '', status: 'indexed', addedAt: '' }];
+      await open('/documents/d1');
+      expect(button('В избранном')).toBeTruthy();
+    });
+
+    it('lists the packs that hold the document', async () => {
+      state.packs = [pack('k1', 'Базовый', { documents: inPack }), pack('k2', 'Другой')];
+      await open('/documents/d1');
+      const chips = [...page.querySelectorAll('.packs a')];
+      expect(chips.map((c) => c.textContent?.trim())).toEqual(['Базовый']);
+      expect(chips[0].getAttribute('href')).toBe('/packs/k1');
+    });
+
+    const menuItems = () => [...document.body.querySelectorAll('.p-menu [role=menuitem]')] as HTMLElement[];
+
+    it('puts the document into my packs and takes it out, a check on the ones holding it', async () => {
+      state.packs = [
+        pack('k1', 'Мой с ним', { documents: inPack }),
+        pack('k2', 'Мой пустой'),
+        pack('k3', 'Чужой', { mine: false, owner: { id: 'x', name: 'x' } }),
+        pack('k4', 'Для всех', { mine: false, owner: null, visibility: 'everyone' }),
+      ];
+      await open('/documents/d1');
+      await click(button('В пак'));
+      expect(menuItems().map((i) => i.textContent?.trim())).toEqual(['Мой с ним', 'Мой пустой']);
+      expect(menuItems()[0].querySelector('.pi-check')).not.toBeNull();
+      expect(menuItems()[1].querySelector('.pi-check')).toBeNull();
+
+      await click(menuItems()[1].querySelector('a') as HTMLElement);
+      http.expectOne((r) => r.method === 'PUT' && r.url === '/api/packs/k2/documents/d1').flush(null, { status: 204, statusText: '' });
+      await settle();
+      await click(button('В пак'));
+      await click(menuItems()[0].querySelector('a') as HTMLElement);
+      http.expectOne((r) => r.method === 'DELETE' && r.url === '/api/packs/k1/documents/d1').flush(null, { status: 204, statusText: '' });
+      await settle();
+      expect(asked.filter((a) => a === '/api/packs').length).toBe(3);
+    });
+
+    it('offers the packs for everyone to an administrator', async () => {
+      state.packs = [pack('k4', 'Для всех', { mine: false, owner: null, visibility: 'everyone' })];
+      await open('/documents/d1', { ...me, admin: true });
+      await click(button('В пак'));
+      expect(menuItems().map((i) => i.textContent?.trim())).toEqual(['Для всех']);
+    });
+  });
+
+  describe('marking', () => {
+    it('shows the toolbar for a selection in the page text and marks it privately', async () => {
+      await open('/documents/d1?page=83');
+      await selectText('сжатом бетоне');
+      const tools = page.querySelector('[role=toolbar]') as HTMLElement;
+      expect([...tools.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual(['Пометить', 'С заметкой', 'Копировать с цитатой']);
+      await click(button('Пометить'));
+      const post = http.expectOne((r) => r.method === 'POST' && r.url === '/api/marks');
+      expect(post.request.body).toEqual({ documentId: 'd1', page: 83, quote: 'сжатом бетоне', visibility: 'private' });
+      state.marks = [mark('m1', { quote: 'сжатом бетоне' })];
+      post.flush({ id: 'm1' });
+      await settle();
+      expect(page.querySelector('[role=toolbar]')).toBeNull();
+      expect(body().querySelector('mark')?.textContent).toBe('сжатом бетоне');
+      expect(body().textContent).toBe(TEXT);
+    });
+
+    it('ignores a selection outside the page text', async () => {
+      await open('/documents/d1?page=83');
+      await selectText('Проектирование', page.querySelector('.card') as HTMLElement);
+      expect(page.querySelector('[role=toolbar]')).toBeNull();
+    });
+
+    it('refuses a quote over 2000 characters and posts nothing', async () => {
+      state.text = 'а'.repeat(2001);
+      await open('/documents/d1?page=83');
+      await selectText('а'.repeat(2001));
+      expect(text()).toContain('Слишком длинный фрагмент — до 2000 знаков');
+      expect(button('Пометить')).toBeUndefined();
+      expect(button('С заметкой')).toBeUndefined();
+    });
+
+    it('copies the quote with the designation and the page', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      await open('/documents/d1?page=83');
+      await selectText('сжатом бетоне');
+      await click(button('Копировать с цитатой'));
+      expect(writeText).toHaveBeenCalledWith('«сжатом бетоне» (СП РК EN 1992, стр. 83)');
+    });
+
+    it('writes a mark with a note in the side panel', async () => {
+      await open('/documents/d1?page=83');
+      await selectText('сжатом бетоне');
+      await click(button('С заметкой'));
+      const form = page.querySelector('.draft') as HTMLElement;
+      expect(form.textContent).toContain('сжатом бетоне');
+      expect(form.textContent).toContain('стр. 83');
+      const note = form.querySelector('textarea') as HTMLTextAreaElement;
+      note.value = 'проверить по 3.1.7';
+      note.dispatchEvent(new Event('input'));
+      await click(button('Сохранить пометку', form));
+      const post = http.expectOne((r) => r.method === 'POST' && r.url === '/api/marks');
+      expect(post.request.body).toEqual({
+        documentId: 'd1', page: 83, quote: 'сжатом бетоне', note: 'проверить по 3.1.7', visibility: 'private', sharedWith: [],
+      });
+      post.flush({ id: 'm1' });
+      await settle();
+      expect(page.querySelector('.draft')).toBeNull();
+    });
+
+    it('drops the new mark on «Отмена»', async () => {
+      await open('/documents/d1?page=83');
+      await selectText('сжатом бетоне');
+      await click(button('С заметкой'));
+      await click(button('Отмена', page.querySelector('.draft')!));
+      expect(page.querySelector('.draft')).toBeNull();
+    });
+
+    it('drops a half-written mark when the page changes: its quote belongs to the old page', async () => {
+      await open('/documents/d1?page=83');
+      await selectText('сжатом бетоне');
+      await click(button('С заметкой'));
+      await click(button('Следующая страница'));
+      expect(page.querySelector('.draft')).toBeNull();
+    });
+
+    it('highlights own and others’ marks differently, the text whole', async () => {
+      state.marks = [mark('m1', { quote: 'Изгиб' }), mark('m2', { quote: 'второй', mine: false, owner: { id: 'x', name: 'Ержанов Т.' } })];
+      await open('/documents/d1?page=83');
+      const marks = [...body().querySelectorAll('mark')];
+      expect(marks.map((m) => [m.textContent, m.classList.contains('mine')])).toEqual([['Изгиб', true], ['второй', false]]);
+      expect(body().textContent).toBe(TEXT);
+    });
+  });
+
+  describe('anonymous', () => {
+    it('has no toolbar, no side panel, no favourite or pack buttons, and asks for no marks', async () => {
+      await open('/documents/d1?page=83', 'anonymous');
+      await selectText('сжатом бетоне');
+      expect(page.querySelector('[role=toolbar]')).toBeNull();
+      expect(page.querySelector('kdx-mark-panel')).toBeNull();
+      expect(button('В избранное')).toBeUndefined();
+      expect(button('В пак')).toBeUndefined();
+      expect(asked.some((a) => a.startsWith('/api/marks') || a.startsWith('/api/favorites'))).toBe(false);
+      expect(body().textContent).toBe(TEXT);
+    });
+  });
+
+  describe('the side panel', () => {
+    const others = mark('m3', { page: 12, quote: 'чужая', mine: false, visibility: 'organization', owner: { id: 'x', name: 'Ержанов Т.' }, note: 'замечание' });
+    const cards = () => [...page.querySelectorAll('kdx-mark-panel article')] as HTMLElement[];
+    const tab = (label: string) => [...page.querySelectorAll('kdx-mark-panel [role=tab]')].find((t) => t.textContent?.trim() === label) as HTMLElement;
+
+    beforeEach(() => {
+      state.marks = [
+        mark('m1', { note: 'для КЖ', visibility: 'private' }),
+        mark('m2', { quote: 'нет такого текста' }),
+        mark('m4', { page: 90, quote: 'моя дальняя', visibility: 'people', sharedWith: ['p2'] }),
+        others,
+      ];
+    });
+
+    it('shows the marks of this page first, a missing one says so', async () => {
+      await open('/documents/d1?page=83');
+      expect(tab('Стр. 83').getAttribute('aria-selected')).toBe('true');
+      expect(cards().length).toBe(2);
+      const first = cards()[0].textContent ?? '';
+      expect(first).toContain('стр. 83');
+      expect(first).toContain('Только я');
+      expect(first).toContain('напряжения в сжатом');
+      expect(first).toContain('для КЖ');
+      expect(first).toContain('Вы');
+      expect(first).toContain('2 дек');
+      expect(first).not.toContain('нет на странице');
+      expect(cards()[1].textContent).toContain('нет на странице');
+    });
+
+    it('lists mine and the others’ of the whole document in their tabs, a card elsewhere jumps there', async () => {
+      await open('/documents/d1?page=83');
+      await click(tab('Мои'));
+      expect(cards().map((c) => c.querySelector('.quote')?.textContent?.trim())).toEqual(['«напряжения в сжатом»', '«нет такого текста»', '«моя дальняя»']);
+      expect(cards()[2].textContent).toContain('Конкретные люди');
+      await click(tab('Общие'));
+      expect(cards().length).toBe(1);
+      expect(cards()[0].textContent).toContain('Ержанов Т.');
+      expect(cards()[0].textContent).toContain('Организация');
+      expect(button('Изменить', cards()[0])).toBeUndefined();
+      await click(cards()[0].querySelector('a') as HTMLElement);
+      expect(url()).toBe('/documents/d1?page=12');
+    });
+
+    it('lets the owner change the note and who sees it', async () => {
+      await open('/documents/d1?page=83');
+      await click(button('Изменить', cards()[0]));
+      const note = cards()[0].querySelector('textarea') as HTMLTextAreaElement;
+      expect(note.value).toBe('для КЖ');
+      note.value = '';
+      note.dispatchEvent(new Event('input'));
+      await click(button('Сохранить', cards()[0]));
+      const patch = http.expectOne((r) => r.method === 'PATCH' && r.url === '/api/marks/m1');
+      expect(patch.request.body).toEqual({ note: '', visibility: 'private', sharedWith: [] });
+      state.marks = state.marks.map((m) => (m.id === 'm1' ? { ...m, note: null } : m));
+      patch.flush(null, { status: 204, statusText: '' });
+      await settle();
+      expect(cards()[0].querySelector('textarea')).toBeNull();
+      expect(cards()[0].textContent).not.toContain('для КЖ');
+    });
+
+    it('deletes after a confirmation', async () => {
+      await open('/documents/d1?page=83');
+      await click(button('Удалить', cards()[0]));
+      http.expectNone((r) => r.method === 'DELETE');
+      const popup = document.body.querySelector('.p-confirmpopup') as HTMLElement;
+      expect(popup.textContent).toContain('Удалить пометку?');
+      await click(button('Удалить', popup));
+      http.expectOne((r) => r.method === 'DELETE' && r.url === '/api/marks/m1').flush(null, { status: 204, statusText: '' });
+      state.marks = state.marks.filter((m) => m.id !== 'm1');
+      await settle();
+      expect(cards().length).toBe(1);
+    });
+  });
+});
