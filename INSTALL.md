@@ -81,7 +81,9 @@ curl -H "Authorization: Bearer kdx_ADMIN_KEY" http://localhost:8080/api/admin/se
 New ones are sent all four at once: a missing field is an error, not "keep as it was".
 
 ```sh
-curl -X PUT -H "Authorization: Bearer kdx_ADMIN_KEY" -H "Content-Type: application/json"   -d '{"name":"Laboratory norms","anonymousRead":true,"ssoAccess":"list","scanMinutes":10}'   http://localhost:8080/api/admin/settings
+curl -X PUT -H "Authorization: Bearer kdx_ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"name":"Laboratory norms","anonymousRead":true,"ssoAccess":"list","scanMinutes":10}' \
+  http://localhost:8080/api/admin/settings
 ```
 
 - `name` — the name on the sign-in page;
