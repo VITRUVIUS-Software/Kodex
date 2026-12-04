@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { Placeholder } from './placeholder';
+import { Search } from './search/search';
 import { SignIn } from './sign-in/sign-in';
 import { adminGuard, personGuard, readerGuard } from './session';
 
@@ -11,7 +12,7 @@ export const routes: Routes = [
     path: '',
     canActivate: [readerGuard],
     children: [
-      { path: 'search', component: Placeholder, title: 'Поиск' },
+      { path: 'search', component: Search, title: 'Поиск' },
       { path: 'documents/:id', component: Placeholder, title: 'Документ' },
       { path: 'packs', component: Placeholder, title: 'Паки' },
       { path: 'packs/:id', component: Placeholder, title: 'Пак' },
