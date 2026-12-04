@@ -143,6 +143,7 @@ describe('Packs page', () => {
       packs = [];
       await open('/packs');
       expect(url()).toBe('/packs');
+      page = harness.routeNativeElement as HTMLElement; // `/packs` is another route: a new page
       expect(text()).toContain('Паков пока нет');
     });
 
@@ -271,6 +272,18 @@ describe('Packs page', () => {
   });
 
   describe('rename and delete', () => {
+    for (const [id, what] of [['m2', 'one of mine'], ['s1', 'one I cannot change']]) {
+      it(`closes the rename form when another pack is opened (${what}), and renames nothing`, async () => {
+        await open('/packs/m1');
+        await click(button('Переименовать'));
+        expect(page.querySelector('.title input')).not.toBeNull();
+        await click(page.querySelector(`.group a[href="/packs/${id}"]`) as HTMLElement);
+        expect(page.querySelector('.title input')).toBeNull();
+        expect(page.querySelector('h1')).not.toBeNull();
+        http.expectNone((r) => r.method === 'PATCH');
+      });
+    }
+
     it('renames in place', async () => {
       await open('/packs/m1');
       await click(button('Переименовать'));
@@ -299,6 +312,65 @@ describe('Packs page', () => {
       del.flush(null, noContent);
       await settle();
       expect(url()).toBe('/packs/m1');
+      // Straight to the pack left: no fetch by a fresh page, no «Такого пака нет» on the way.
+      expect(asked.filter((u) => u === '/api/packs').length).toBe(2);
+      expect(text()).not.toContain('Такого пака нет');
+    });
+
+    it('says «Паков пока нет» after the last one is deleted', async () => {
+      packs = [packs[1]];
+      await open('/packs/m2');
+      await click(button('Удалить пак'));
+      await click(button('Удалить', document.body.querySelector('.p-confirmpopup') as HTMLElement));
+      const del = http.expectOne((r) => r.method === 'DELETE');
+      packs = [];
+      del.flush(null, noContent);
+      await settle();
+      expect(url()).toBe('/packs');
+      page = harness.routeNativeElement as HTMLElement; // `/packs` is another route: a new page
+      expect(text()).toContain('Паков пока нет');
+    });
+  });
+
+  describe('errors', () => {
+    it('keeps a refusal of the share dialog inside it: not on the page, not in the next opening', async () => {
+      await open('/packs/m1');
+      await click(button('Поделиться'));
+      await click(button('Сохранить', dialog()));
+      http.expectOne((r) => r.method === 'PATCH').flush({ detail: 'pack-invalid' }, { status: 400, statusText: '' });
+      await settle();
+      expect(dialog().textContent).toContain('Пак не подошёл');
+      expect(page.querySelector('[role=alert]')).toBeNull();
+      await click(button('Отмена', dialog()));
+      await click(button('Поделиться'));
+      expect(dialog().querySelector('[role=alert]')).toBeNull();
+    });
+
+    it('keeps a page error out of a new dialog, and drops it when another pack is opened', async () => {
+      await open('/packs/m1');
+      await click(button('Убрать из пака', rows()[0]));
+      http.expectOne((r) => r.method === 'DELETE').flush({ detail: 'not-found' }, { status: 404, statusText: '' });
+      await settle();
+      expect(page.querySelector('[role=alert]')).not.toBeNull();
+      await click(button('Новый пак'));
+      expect(dialog().querySelector('[role=alert]')).toBeNull();
+      await click(button('Отмена', dialog()));
+      await click(page.querySelector('.group a[href="/packs/m2"]') as HTMLElement);
+      expect(page.querySelector('[role=alert]')).toBeNull();
+    });
+
+    it('does not carry a refusal of the new-pack dialog into its next opening', async () => {
+      await open('/packs/m1');
+      await click(button('Новый пак'));
+      type(dialog().querySelector('input')!, 'x');
+      await settle();
+      await click(button('Создать', dialog()));
+      http.expectOne((r) => r.method === 'POST').flush({ detail: 'pack-invalid' }, { status: 400, statusText: '' });
+      await settle();
+      expect(dialog().querySelector('[role=alert]')).not.toBeNull();
+      await click(button('Отмена', dialog()));
+      await click(button('Новый пак'));
+      expect(dialog().querySelector('[role=alert]')).toBeNull();
     });
   });
 

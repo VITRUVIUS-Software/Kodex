@@ -1,7 +1,7 @@
 <div class="layout">
   <aside>
     @if (session.signedIn()) {
-      <button type="button" class="primary new" (click)="newName.set(''); naming.set(true)"><i class="pi pi-plus"></i>Новый пак</button>
+      <button type="button" class="primary new" (click)="startNaming()"><i class="pi pi-plus"></i>Новый пак</button>
     }
     @for (g of grouped(); track g.title) {
       <section class="group">
@@ -22,7 +22,7 @@
     @if (current(); as p) {
       <div class="head">
         <div class="title">
-          @if (renaming()) {
+          @if (renaming() && canChange()) {
             <form (submit)="$event.preventDefault(); rename(p)">
               <input aria-label="Название пака" maxlength="120" [value]="renameTo()" (input)="renameTo.set($any($event.target).value)" />
               <button type="submit" class="primary">Сохранить</button>
@@ -90,8 +90,8 @@
           } @else {
             <h3 class="caps">Кто видит</h3>
             <kdx-share-picker [(value)]="share" />
-            @if (problem()) {
-              <p class="bad" role="alert">{{ problem() }}</p>
+            @if (dialogProblem()) {
+              <p class="bad" role="alert">{{ dialogProblem() }}</p>
             }
             <div class="actions">
               <button type="button" class="primary" (click)="saveShare(p)">Сохранить</button>
@@ -115,8 +115,8 @@
   <p-dialog header="Новый пак" [visible]="true" (visibleChange)="$event || naming.set(false)" [modal]="true" [draggable]="false" appendTo="body" [style]="{ width: '28rem' }">
     <form (submit)="$event.preventDefault(); create()">
       <input class="name-field" aria-label="Название пака" placeholder="Название" maxlength="120" [value]="newName()" (input)="newName.set($any($event.target).value)" />
-      @if (problem()) {
-        <p class="bad" role="alert">{{ problem() }}</p>
+      @if (dialogProblem()) {
+        <p class="bad" role="alert">{{ dialogProblem() }}</p>
       }
       <div class="actions">
         <button type="submit" class="primary" [disabled]="!newName().trim()">Создать</button>

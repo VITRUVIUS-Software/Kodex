@@ -26,6 +26,9 @@ export class Marks {
   }
 
   protected load(): void {
-    this.api.marks().subscribe({ next: (m) => this.all.set(m), error: (e) => this.problem.set(errorText(e)) });
+    this.api.marks().subscribe({ next: (m) => {
+        this.all.set(m);
+        this.problem.set('');
+      }, error: (e) => this.problem.set(errorText(e)) });
   }
 }
