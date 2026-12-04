@@ -56,7 +56,7 @@ public sealed class LibraryScanner
         {
             return new ScanSummary(0, 0, 0, 0, 0, Unavailable);
         }
-        var files = this.Files();
+        var (files, folders) = this.Files();
         // Untracked: a save then touches one row, not the whole library (a tracked set makes the first scan quadratic).
         var documents = await this.database.Set<Document>().AsNoTracking().ToListAsync(cancellationToken);
         // A mount that is not up yet looks just like a library whose files were all deleted; the first is far likelier,
@@ -107,6 +107,9 @@ public sealed class LibraryScanner
             this.state.Done++;
         }
         this.state.Current = null;
+        // What a folder could not list is not known to be gone. A folder below it that was listed to the end still
+        // tells what is gone from it: a row goes by the deepest folder of its path the scan reached.
+        this.seen.UnionWith(this.rows.Values.Where(d => !folders[Reached(d.Path, folders)]));
 
         var missing = 0;
         foreach (var document in this.rows.Values.Where(d => !this.seen.Contains(d) && d.Status != Document.Missing))
@@ -118,11 +121,34 @@ public sealed class LibraryScanner
             await this.WriteAsync(document, [], cancellationToken);
             missing++;
         }
-        return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, missing, null);
+        return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, missing, null)
+        {
+            // A clean scan with unseen files must not look clean to the administrator.
+            Unlisted = folders.Where(f => !f.Value).Select(f => f.Key).Order(StringComparer.Ordinal).Take(ScanSummary.MaxUnlisted).ToList(),
+        };
+    }
+
+    // The deepest folder of a library path ("a/b/c.pdf") that the scan reached; the root "." is always reached.
+    private static string Reached(string path, Dictionary<string, bool> folders)
+    {
+        var folder = path;
+        do
+        {
+            var cut = folder.LastIndexOf('/');
+            folder = cut < 0 ? "." : folder[..cut];
+        }
+        while (!folders.ContainsKey(folder));
+        return folder;
     }
 
     /// <summary>Called with each file before it is read; lets a test drop the share at a given file.</summary>
     internal Action<string>? Reading { get; set; }
+
+    /// <summary>Lists one folder; lets a test break a listing off midway, as Linux does at a name over 255 bytes.</summary>
+    internal Func<DirectoryInfo, IEnumerable<FileSystemInfo>> Listing { get; set; } = folder => folder.EnumerateFileSystemInfos("*", ListingOptions);
+
+    // Inaccessible folders are not ignored: one the service may not list keeps its documents rather than having them taken for deleted.
+    private static readonly EnumerationOptions ListingOptions = new() { IgnoreInaccessible = false };
 
     // The root is there and this user may list it. Not ignoring inaccessible entries, so a folder the service
     // cannot read is "unavailable", not an empty library (which on a first install would look like success).
@@ -140,16 +166,52 @@ public sealed class LibraryScanner
     }
 
     // Documents only: catalogue (_meta) and sidecar JSONs describe them, and the catalogue may say a file is skipped (price collections).
-    private List<(string Path, string Relative, FileMetadata Meta)> Files()
+    // Also every folder reached ("." is the root, else "a/b"), true when listed to the end. What was listed before a break is still scanned.
+    private (List<(string Path, string Relative, FileMetadata Meta)> Files, Dictionary<string, bool> Folders) Files()
     {
         var metadata = SourceMetadata.Load(this.library, this.logger);
-        return Directory.EnumerateFiles(this.library, "*", new EnumerationOptions { RecurseSubdirectories = true })
+        var paths = new List<string>();
+        var reached = new Dictionary<string, bool>(StringComparer.Ordinal);
+        // Folder by folder, so one bad folder costs only its own rest.
+        var pending = new Stack<string>([this.library]);
+        while (pending.TryPop(out var folder))
+        {
+            var relative = Path.GetRelativePath(this.library, folder).Replace('\\', '/');
+            reached[relative] = true;
+            try
+            {
+                foreach (var entry in this.Listing(new DirectoryInfo(folder)))
+                {
+                    if (entry is DirectoryInfo)
+                    {
+                        // A link to a folder (symlink, junction) is not followed: one that loops in a share would grow the paths until the OS refuses them.
+                        if (entry.LinkTarget is null)
+                        {
+                            pending.Push(entry.FullName);
+                        }
+                    }
+                    else
+                    {
+                        paths.Add(entry.FullName);
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Linux takes a name of at most 255 bytes (about 127 Cyrillic letters), NTFS up to 255 letters: a longer name
+                // on a share ends the listing of its folder with "Input/output error", and the files after it go unseen too.
+                this.logger.LogWarning(e, "Library folder \"{Folder}\" was not listed to the end; a file name there may be longer than 255 bytes", folder);
+                reached[relative] = false;
+            }
+        }
+        var files = paths
             .Select(path => (Path: path, Relative: Path.GetRelativePath(this.library, path).Replace('\\', '/')))
             .Where(file => !file.Relative.Split('/').Contains("_meta") && !file.Relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             .Select(file => (file.Path, file.Relative, Meta: metadata.For(file.Path)))
             .Where(file => !file.Meta.Skipped)
             .OrderBy(file => file.Relative, StringComparer.Ordinal)
             .ToList();
+        return (files, reached);
     }
 
     private async Task ScanFileAsync(string path, string relative, FileMetadata meta, List<Document> existing, CancellationToken cancellationToken)

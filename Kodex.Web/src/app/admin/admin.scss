@@ -1,0 +1,28 @@
+// What the admin pages share: buttons, panels, tables, tags, messages.
+:host { display: block; max-width: 1160px; }
+
+button, .link { font: inherit; cursor: pointer; }
+button:disabled { opacity: 0.4; cursor: default; }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 1px solid var(--kdx-ink); background: var(--kdx-surface); color: var(--kdx-ink); font-weight: 500; }
+.primary { border-color: var(--kdx-accent); background: var(--kdx-accent); color: #fff; }
+.link { padding: 0; border: 0; background: none; color: var(--kdx-ink); text-decoration: underline; }
+.link.bad { color: var(--kdx-overdue); }
+
+.panel { background: var(--kdx-surface); border: 1px solid var(--kdx-line); }
+table { width: 100%; border-collapse: collapse; background: var(--kdx-surface); border: 1px solid var(--kdx-line); }
+th { padding: 12px; background: var(--kdx-ground); text-align: left; }
+td { padding: 12px; border-top: 1px solid var(--kdx-line-subtle); vertical-align: middle; }
+td small { display: block; color: var(--kdx-muted); font-size: 12px; }
+.mono { font-size: 13px; }
+.end { text-align: right; white-space: nowrap; }
+.end > * + * { margin-left: 16px; }
+
+.tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--kdx-ink); background: var(--kdx-surface); font-size: 12px; font-weight: 500; }
+.tag.ok { border-color: var(--kdx-ok); color: var(--kdx-ok); }
+.tag.soon { border-color: var(--kdx-soon); color: var(--kdx-soon); }
+.tag.overdue { border-color: var(--kdx-overdue); color: var(--kdx-overdue); }
+
+.bad { color: var(--kdx-overdue); }
+.none { color: var(--kdx-muted); }
+.actions { display: flex; gap: 8px; margin-top: 12px; }
+.field { box-sizing: border-box; width: 100%; margin-bottom: 12px; padding: 8px 10px; border: 1px solid var(--kdx-line); font: inherit; }

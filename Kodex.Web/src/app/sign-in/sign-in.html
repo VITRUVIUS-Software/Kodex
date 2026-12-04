@@ -1,0 +1,35 @@
+<main>
+  <section class="card">
+    <div class="brand">
+      <img src="vitruvius-mark.svg" alt="" width="26" height="26" />
+      <span class="vit">VITRUVIUS</span><span class="kdx">KODEX</span>
+    </div>
+    <h1>{{ info()?.name ?? 'Kodex' }}</h1>
+    @if (info()) {
+      <p class="count">{{ documents() }}</p>
+    }
+
+    <form (submit)="$event.preventDefault(); submit()">
+      <label for="key">Ключ доступа</label>
+      <div class="field">
+        <i class="pi pi-key"></i>
+        <input id="key" type="password" class="mono" autocomplete="off" spellcheck="false" placeholder="kdx_…"
+               [value]="key()" (input)="key.set($any($event.target).value)" [attr.aria-invalid]="notice() ? true : null" />
+      </div>
+      @if (notice()) {
+        <p class="bad" role="alert">{{ notice() }}</p>
+      } @else {
+        <p class="hint">Ключ выдаёт администратор нормативной базы</p>
+      }
+      <button type="submit" [disabled]="busy()">Войти по ключу</button>
+    </form>
+
+    @if (info()?.anonymousRead) {
+      <div class="anon">
+        <p>Без входа можно искать, читать и скачивать. Пометки, избранное и свои паки — после входа.</p>
+        <a routerLink="/search">Продолжить без входа →</a>
+      </div>
+    }
+  </section>
+  <footer>Kodex {{ version() }} · открытый код, AGPL-3.0</footer>
+</main>

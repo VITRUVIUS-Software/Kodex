@@ -1,0 +1,31 @@
+<h2>Пометки</h2>
+<div class="tabs" role="tablist">
+  <button type="button" role="tab" [attr.aria-selected]="tab() === 'page'" (click)="tab.set('page')">Стр. {{ page() }}</button>
+  <button type="button" role="tab" [attr.aria-selected]="tab() === 'mine'" (click)="tab.set('mine')">Мои</button>
+  <button type="button" role="tab" [attr.aria-selected]="tab() === 'others'" (click)="tab.set('others')">Общие</button>
+</div>
+
+@if (problem()) {
+  <p class="bad" role="alert">{{ problem() }}</p>
+}
+
+@if (draft(); as quote) {
+  <form class="draft" (submit)="$event.preventDefault(); add(quote)">
+    <h3 class="caps">Новая пометка · стр. {{ page() }}</h3>
+    <p class="said">{{ quote }}</p>
+    <textarea rows="3" placeholder="Заметка, если нужна" aria-label="Заметка" maxlength="4000" [value]="note()" (input)="note.set($any($event.target).value)"></textarea>
+    <h3 class="caps">Кто видит</h3>
+    <kdx-share-picker [(value)]="share" />
+    <div class="actions">
+      <button type="submit" class="primary" [disabled]="busy()">Сохранить пометку</button>
+      <button type="button" (click)="close()">Отмена</button>
+    </div>
+  </form>
+}
+
+@for (m of shown(); track m.id) {
+  <kdx-mark-card [mark]="m" [page]="page()" [missing]="missing().has(m.id)" (changed)="changed.emit()" />
+} @empty {
+  <p class="none">Пометок нет.</p>
+}
+

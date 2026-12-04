@@ -4,3 +4,7 @@ bin/
 obj/
 TestResults/
 *.user
+Kodex.Web/node_modules
+Kodex.Web/dist
+Kodex.Web/.angular
+Kodex/wwwroot

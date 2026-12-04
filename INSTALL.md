@@ -55,7 +55,7 @@ Russian version (primary): [INSTALL.ru.md](INSTALL.ru.md).
 sudo docker compose run --rm kodex admin add "Ivan Petrov"
 ```
 
-The command prints an access key like `kdx_…`. **It is shown only once**: keep it in a password manager. With this key the administrator signs in to Kodex and adds the other staff. A lost key can be replaced: another administrator issues a new one (the old one stops working), or add one more administrator with the same command.
+The command prints an access key like `kdx_…`. **It is shown only once**: keep it in a password manager. With this key the administrator signs in to Kodex and adds the other staff. Open `http://<host>:<port>/` in a browser (for example `http://localhost:8080/`) and enter the key on the sign-in page. A lost key can be replaced: another administrator issues a new one (the old one stops working), or add one more administrator with the same command.
 
 ```sh
 # the person's id is in the list: curl -H "Authorization: Bearer kdx_ADMIN_KEY" http://localhost:8080/api/admin/people
@@ -94,6 +94,7 @@ curl -X PUT -H "Authorization: Bearer kdx_ADMIN_KEY" -H "Content-Type: applicati
 ## Putting documents in the folder
 
 - Formats: PDF, DOCX, DOC, HTML, and ZIP archives of them (Kodex reads the files inside an archive; the archive stays in the folder as it is).
+- Links to folders (symbolic links, Windows junctions) inside the library are not followed: their files are not indexed. Put the documents in the folder itself.
 - A first-level subfolder is a section: `Concrete/…`, `Reinforcement/…`.
 - Start the file name with the document's designation, then the title:
 
@@ -103,6 +104,8 @@ curl -X PUT -H "Authorization: Bearer kdx_ADMIN_KEY" -H "Content-Type: applicati
   ```
 
   Kodex finds the designation at the start of the name itself: ГОСТ, ГОСТ Р, СТ РК, СП, СП РК, СН РК, СНиП, ISO, EN, СТО and others. The title is the rest of the name after the designation.
+
+  A name longer than 255 bytes (about 127 Cyrillic letters, extension included) cannot be read in the container: Kodex does not see that file, nor the files after it in the same folder. The «State» page of the administrator screens names such a folder under the last scan. Shorten the file name. If such a name lies in the library folder itself, the scan may report «library unavailable» instead; rename the file.
 
 - If the file name cannot be changed, put a description next to it: a JSON file with the same name plus `.json`:
 

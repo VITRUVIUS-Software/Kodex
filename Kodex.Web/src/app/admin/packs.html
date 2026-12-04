@@ -1,0 +1,40 @@
+<kdx-admin-head title="Паки для всех">
+  <button type="button" class="btn primary" (click)="start()"><i class="pi pi-plus"></i>Новый пак для всех</button>
+</kdx-admin-head>
+
+@if (problem()) {
+  <p class="bad" role="alert">{{ problem() }}</p>
+}
+
+@if (packs().length) {
+  <table>
+    <thead>
+      <tr><th class="caps">Название</th><th class="caps">Документов</th></tr>
+    </thead>
+    <tbody>
+      @for (p of packs(); track p.id) {
+        <tr>
+          <td><a [routerLink]="['/packs', p.id]">{{ p.name }}</a></td>
+          <td>{{ p.documents.length }} {{ plural(p.documents.length, ['документ', 'документа', 'документов']) }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+} @else if (loaded()) {
+  <p class="none">Паков для всех пока нет.</p>
+}
+
+@if (naming()) {
+  <p-dialog header="Новый пак для всех" [visible]="true" (visibleChange)="$event || naming.set(false)" [modal]="true" [draggable]="false" appendTo="body" [style]="{ width: '28rem' }">
+    <form (submit)="$event.preventDefault(); create()">
+      <input class="field" aria-label="Название пака" placeholder="Название" maxlength="120" [value]="name()" (input)="name.set($any($event.target).value)" />
+      @if (dialogProblem()) {
+        <p class="bad" role="alert">{{ dialogProblem() }}</p>
+      }
+      <div class="actions">
+        <button type="submit" class="btn primary" [disabled]="!name().trim() || busy()">Создать</button>
+        <button type="button" class="btn" (click)="naming.set(false)">Отмена</button>
+      </div>
+    </form>
+  </p-dialog>
+}

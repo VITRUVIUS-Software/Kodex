@@ -1,0 +1,26 @@
+:host { display: block; font-size: 14px; }
+
+article { margin-bottom: 12px; padding: 12px 14px; background: var(--kdx-surface); border: 1px solid var(--kdx-line); &.jump { cursor: pointer; &:hover { border-color: var(--kdx-ink); } } }
+
+.doc { margin-bottom: 8px; font-weight: 600; a { color: var(--kdx-ink); text-decoration: none; &:hover { text-decoration: underline; } } }
+
+textarea { box-sizing: border-box; width: 100%; margin-bottom: 12px; padding: 8px 10px; border: 1px solid var(--kdx-line); font: inherit; resize: vertical; }
+kdx-share-picker { margin-bottom: 12px; }
+
+.actions { display: flex; gap: 8px; }
+button { padding: 6px 12px; border: 1px solid var(--kdx-ink); background: var(--kdx-surface); font: inherit; cursor: pointer; }
+.primary { border-color: var(--kdx-accent); background: var(--kdx-accent); color: #fff; }
+.icon { padding: 2px 6px; border: 0; color: var(--kdx-muted); }
+
+.top { display: flex; align-items: center; gap: 8px; }
+.square { width: 10px; height: 10px; background: var(--kdx-ink); }
+.mine .square { background: #e0b100; }
+.top a { color: var(--kdx-ink); }
+.vis { margin-left: auto; color: var(--kdx-muted); font-size: 12px; i { margin-right: 4px; font-size: 12px; } }
+
+.quote { margin: 8px 0; }
+.note { margin: 0 0 8px; }
+span.gone, p.gone { margin: 6px 0 0; color: var(--kdx-muted); font-size: 12px; }
+p.gone { color: var(--kdx-overdue); }
+.foot { display: flex; align-items: center; gap: 4px; color: var(--kdx-muted); font-size: 12px; span { margin-right: auto; } }
+.bad { color: var(--kdx-overdue); }

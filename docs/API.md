@@ -8,6 +8,7 @@ Every endpoint of the service, its request, its answer and its error codes. Writ
 - An id that is not a UUID is treated as unknown: `404 not-found` (in lists, an empty answer).
 - Absent fields in a `PATCH` body stay as they are.
 - Times are ISO 8601 with an offset, UTC.
+- The same address serves the web app: a path outside `/api` and `/health` that is not a file answers the app's `index.html` (`Cache-Control: no-cache`), so a link to a page opens cold; an unknown path under `/api` is `404 not-found`.
 
 ### Errors
 
@@ -17,7 +18,7 @@ An expected refusal is `application/problem+json` with the code in `detail`:
 { "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1", "title": "Bad Request", "status": 400, "detail": "query-invalid", "traceId": "…" }
 ```
 
-Clients translate `detail`; `title` is for people reading logs. The framework refuses some requests before Kodex sees them, with no code: a body that is not valid JSON or has fields of the wrong type (`400`), a `limit` that is not an integer (`400`), a page in `…/pages/{page}` that is not an integer (`404`, no body).
+Clients translate `detail`; `title` is for people reading logs. The framework refuses some requests before Kodex sees them, with no code: a body that is not valid JSON or has fields of the wrong type (`400`), a `limit` that is not an integer (`400`). A path under `/api` that no endpoint answers, with any method (also a page in `…/pages/{page}` that is not an integer), is `404 not-found`; a `GET` of any other path without a file extension answers the web app's `index.html`.
 
 | Code | Status | Where |
 |---|---|---|
@@ -295,13 +296,14 @@ Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pa
 ```json
 {
   "scan": { "running": false, "total": 4, "done": 4, "current": null, "startedAt": "…", "finishedAt": "…", "nextAt": "…",
-            "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "error": null } },
+            "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "error": null, "unlisted": [] } },
   "counts": { "indexed": 3, "scan": 1, "unsupported": 0, "missing": 0 },
   "pages": 3, "databaseBytes": 8140467, "libraryBytes": 42962, "scanMinutes": 10
 }
 ```
 
 - `scan`: the running scan (`total`, `done`, `current` file) and the last one. `last` is null before the first scan. `last.error`: `library-unavailable` (the folder is missing, cannot be listed, or is empty while documents are indexed: nothing was changed; or it went away during the scan: what was read before stays, the rest is as it was), `scan-stopped` (the service stopped), `scan-failed` (see the log).
+- `scan.last.unlisted`: folders, relative to the library with `/` (`.` is the library itself), whose listing broke off or could not be opened in the last scan; sorted, at most 50, empty when none. Files there may be unseen: what was listed is scanned, and the documents of that folder that were not seen (its files, and those of its subfolders the scan did not reach) stay as they were, not missing. A subfolder listed to the end still marks its deleted files missing. The usual cause is a file name longer than 255 bytes (about 127 Cyrillic letters, extension included), which Linux cannot read; the fix is to shorten it. Also a folder the service may not read.
 - `scan.nextAt`: when the timer scans next (it waits `scanMinutes` after its own scan ends; a manual scan does not move it); null while the timer is off.
 - `counts`: documents by status.
 - `libraryBytes`: the size of the files in the library (a ZIP counted once).

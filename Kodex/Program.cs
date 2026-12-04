@@ -5,6 +5,7 @@ using Kodex.Marks;
 using Kodex.Norms;
 using Kodex.Packs;
 using Kodex.People;
+using Kodex.Platform;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -65,6 +66,30 @@ if (authority?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true
     app.Logger.LogWarning("VITRUVIUS sign-in at {Authority} is plain HTTP: its signing keys are fetched unencrypted. Use https:// outside a trusted network.", authority);
 }
 
+// The web app needs no sign-in to load: its files come before authentication. index.html is never cached, so a deploy
+// reaches open tabs on their next load; the hashed files keep the default.
+var web = new StaticFileOptions
+{
+    OnPrepareResponse = file =>
+    {
+        if (file.File.Name == "index.html")
+        {
+            file.Context.Response.Headers.CacheControl = "no-cache";
+        }
+    },
+};
+app.UseStaticFiles(web);
+// A file that is not there (a chunk of an older build, asked by a tab left open across an upgrade) matches no route and would be refused
+// as "sign in" by the person policy: say "not found". Every /api path has a route, so the API keeps its own answers.
+app.Use(async (context, next) =>
+{
+    if (context.GetEndpoint() is null && HttpMethods.IsGet(context.Request.Method) && context.Request.Path.Value!.Contains('.'))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next(context);
+});
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapHealthChecks("/health").AllowAnonymous();
@@ -75,6 +100,9 @@ app.MapMarks();
 app.MapPacks();
 app.MapAdmin();
 app.MapSettings();
+// An unknown API path is the API's own 404; any other path is a route of the app (a deep link, a refresh) and gets index.html.
+app.MapFallback("/api/{**rest}", () => Result.Fail("not-found").ToProblem(StatusCodes.Status404NotFound)).AllowAnonymous();
+app.MapFallbackToFile("index.html", web).AllowAnonymous();
 
 app.Run();
 

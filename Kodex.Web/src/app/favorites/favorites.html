@@ -1,0 +1,31 @@
+<h1>Избранное</h1>
+
+@if (problem()) {
+  <p class="bad" role="alert">{{ problem() }}</p>
+}
+
+@if (list(); as favorites) {
+  @if (favorites.length) {
+    <table>
+      <thead>
+        <tr><th class="caps">Обозначение</th><th class="caps">Название</th><th></th></tr>
+      </thead>
+      <tbody>
+        @for (f of favorites; track f.documentId) {
+          <tr [class.gone]="f.status === 'missing'">
+            @if (f.status === 'missing') {
+              <td class="mono">{{ f.designation }}</td>
+              <td>{{ f.title }} <small>нет в папке</small></td>
+            } @else {
+              <td class="mono"><a [routerLink]="['/documents', f.documentId]">{{ f.designation }}</a></td>
+              <td><a [routerLink]="['/documents', f.documentId]">{{ f.title }}</a></td>
+            }
+            <td class="end"><button type="button" (click)="remove(f)">Убрать</button></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  } @else {
+    <p class="none">В избранном пока ничего нет. Звёздочка у документа добавит его сюда.</p>
+  }
+}
