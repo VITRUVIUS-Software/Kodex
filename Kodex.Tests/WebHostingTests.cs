@@ -66,6 +66,26 @@ public sealed class WebHostingTests(KodexDatabase database) : IAsyncLifetime
         Assert.Contains("\"not-found\"", await response.Content.ReadAsStringAsync(Ct));
     }
 
+    [Theory]
+    [InlineData("/chunk-OLDHASH.js")]
+    [InlineData("/assets/gone.woff2")]
+    public async Task Missing_file_is_404_not_401(string path)
+    {
+        // A tab left open across an upgrade asks for chunks that are gone; that is "not found", not "sign in".
+        using var response = await this.app.CreateClient().GetAsync(path, Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Api_path_with_a_dot_stays_the_api_404()
+    {
+        using var response = await this.app.CreateClient().GetAsync("/api/nope.json", Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
     [Fact]
     public async Task Api_keeps_its_auth()
     {

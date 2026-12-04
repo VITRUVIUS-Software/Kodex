@@ -184,7 +184,11 @@ public sealed class LibraryScanner
                 {
                     if (entry is DirectoryInfo)
                     {
-                        pending.Push(entry.FullName);
+                        // A link to a folder (symlink, junction) is not followed: one that loops in a share would grow the paths until the OS refuses them.
+                        if (entry.LinkTarget is null)
+                        {
+                            pending.Push(entry.FullName);
+                        }
                     }
                     else
                     {
