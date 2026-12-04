@@ -1,0 +1,106 @@
+using System.IO.Compression;
+using Kodex.Library;
+using Kodex.Platform;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.EntityFrameworkCore;
+
+namespace Kodex.Norms;
+
+public static class NormsEndpoints
+{
+    private static readonly FileExtensionContentTypeProvider contentTypes = new();
+
+    public static void MapNorms(this WebApplication app)
+    {
+        var norms = app.MapGroup("/api/norms").RequireAuthorization(Settings.ReaderPolicy);
+        norms.MapGet("/search", NormsSearch.HandleAsync);
+        norms.MapGet("/documents/{id}", DocumentAsync);
+        norms.MapGet("/documents/{id}/file", FileAsync);
+        norms.MapGet("/documents/{id}/pages/{page:int}", PageAsync);
+    }
+
+    // A missing document keeps its row (marks point to it) but is gone for readers.
+    private static IQueryable<Document> Present(KodexDbContext database, string id) =>
+        Id.TryParse(id, out var key)
+            ? database.Set<Document>().Where(d => d.Id == key && d.Status != Document.Missing)
+            : database.Set<Document>().Where(d => false);
+
+    private static async Task<IResult> DocumentAsync(string id, KodexDbContext database, CancellationToken cancellationToken)
+    {
+        var document = await Present(database, id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+        return document is null
+            ? NotFound()
+            : Results.Json(new
+            {
+                id = document.Id,
+                designation = document.Designation,
+                title = document.Title,
+                section = document.Section,
+                sourceUrl = document.SourceUrl,
+                fileName = FileName(document),
+                entry = document.Entry,
+                format = document.Format,
+                status = document.Status,
+                reason = document.Reason,
+                pageCount = document.PageCount,
+            });
+    }
+
+    private static async Task<IResult> FileAsync(string id, KodexDbContext database, IConfiguration configuration, HttpContext http, CancellationToken cancellationToken)
+    {
+        var document = await Present(database, id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+        if (document is null)
+        {
+            return NotFound();
+        }
+        // Between scans the file may be gone already: the index says it is there, the disk does not.
+        var path = Path.Combine(configuration.GetValue("Kodex:Library", "/library")!, document.Path);
+        if (!File.Exists(path))
+        {
+            return FileMissing();
+        }
+        var name = FileName(document);
+        if (!contentTypes.TryGetContentType(name, out var contentType))
+        {
+            contentType = "application/octet-stream";
+        }
+        if (document.Entry is null)
+        {
+            return Results.File(path, contentType, name, enableRangeProcessing: true);
+        }
+        // An entry is unpacked on the fly (the library is read-only); the archive stays open until the response is sent.
+        ZipArchive archive;
+        try
+        {
+            archive = ZipFile.OpenRead(path);
+        }
+        catch (InvalidDataException)
+        {
+            return FileMissing();
+        }
+        http.Response.RegisterForDispose(archive);
+        return archive.GetEntry(document.Entry) is { } entry
+            ? Results.Stream(entry.Open(), contentType, name)
+            : FileMissing();
+    }
+
+    private static async Task<IResult> PageAsync(string id, int page, KodexDbContext database, CancellationToken cancellationToken)
+    {
+        var document = await Present(database, id).Select(d => new { d.Id, d.Designation, d.PageCount }).FirstOrDefaultAsync(cancellationToken);
+        if (document is null)
+        {
+            return NotFound();
+        }
+        var text = page < 1 ? null : await database.Set<Page>().Where(p => p.DocumentId == document.Id && p.Number == page)
+            .Select(p => p.Text).FirstOrDefaultAsync(cancellationToken);
+        return text is null
+            ? Result.Fail("page-not-found").ToProblem(StatusCodes.Status404NotFound)
+            : Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, text });
+    }
+
+    private static string FileName(Document document) => Path.GetFileName(document.Entry ?? document.Path);
+
+    private static IResult NotFound() => Result.Fail("not-found").ToProblem(StatusCodes.Status404NotFound);
+
+    private static IResult FileMissing() => Result.Fail("file-missing").ToProblem(StatusCodes.Status404NotFound);
+}

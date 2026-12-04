@@ -6,7 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Kodex.Tests;
 
-// Tests of one class run one after another, and no other class writes documents: each test may empty the index.
+// Tests of the library collection run one after another: each test may empty the index.
+[Collection(nameof(LibraryApp))]
 public sealed class ScannerTests : IAsyncLifetime, IDisposable
 {
     private readonly KodexDatabase database;

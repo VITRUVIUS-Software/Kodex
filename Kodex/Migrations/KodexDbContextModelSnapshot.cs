@@ -145,6 +145,51 @@ namespace Kodex.Migrations
                     b.ToTable("pages", "kodex");
                 });
 
+            modelBuilder.Entity("Kodex.Settings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AnonymousRead")
+                        .HasColumnType("boolean")
+                        .HasColumnName("anonymous_read");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<int>("ScanMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("scan_minutes");
+
+                    b.Property<string>("SsoAccess")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("sso_access");
+
+                    b.HasKey("Id")
+                        .HasName("pk_settings");
+
+                    b.ToTable("settings", "kodex", t =>
+                        {
+                            t.HasCheckConstraint("ck_settings_single", "id = 1");
+
+                            t.HasCheckConstraint("ck_settings_sso_access", "sso_access in ('all', 'list')");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            AnonymousRead = false,
+                            Name = "Kodex",
+                            ScanMinutes = 10,
+                            SsoAccess = "list"
+                        });
+                });
+
             modelBuilder.Entity("Kodex.Library.Page", b =>
                 {
                     b.HasOne("Kodex.Library.Document", null)
