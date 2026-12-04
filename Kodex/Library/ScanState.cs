@@ -30,6 +30,9 @@ public sealed class ScanState
 
     public ScanSummary? Last { get; private set; }
 
+    /// <summary>When the timer scans next; null while it is off. A manual scan does not move it.</summary>
+    public DateTimeOffset? NextAt { get; set; }
+
     /// <summary>False when a scan is already running; otherwise the caller owns the scan and must call <see cref="Finish"/>.</summary>
     public bool TryStart()
     {

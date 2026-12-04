@@ -29,7 +29,7 @@ public static class AdminEndpoints
         int Count(string status) => counts.GetValueOrDefault(status);
         return Results.Json(new
         {
-            scan = new { running = scan.Running, total = scan.Total, done = scan.Done, current = scan.Current, startedAt = scan.StartedAt, finishedAt = scan.FinishedAt, last = scan.Last },
+            scan = new { running = scan.Running, total = scan.Total, done = scan.Done, current = scan.Current, startedAt = scan.StartedAt, finishedAt = scan.FinishedAt, nextAt = scan.NextAt, last = scan.Last },
             counts = new { indexed = Count(Document.Indexed), scan = Count(Document.Scan), unsupported = Count(Document.Unsupported), missing = Count(Document.Missing) },
             pages = await database.Set<Page>().CountAsync(cancellationToken),
             databaseBytes = await database.Database.SqlQuery<long>($"select pg_database_size(current_database()) as \"Value\"").SingleAsync(cancellationToken),
