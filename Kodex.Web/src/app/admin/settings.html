@@ -1,0 +1,55 @@
+<kdx-admin-head title="Настройки">
+  <button type="button" class="btn primary" [disabled]="!loaded() || !nameOk() || !minutesOk()" (click)="save()">Сохранить</button>
+</kdx-admin-head>
+
+@if (problem()) {
+  <p class="bad" role="alert">{{ problem() }}</p>
+}
+@if (saved()) {
+  <p class="ok" role="status">Сохранено</p>
+}
+
+@if (loaded()) {
+  <div class="panel form">
+    <div class="row">
+      <div class="what"><b>Название</b><p>Видно на странице входа, в читалке и в Kaska Studio</p></div>
+      <div class="value">
+        <input class="field" aria-label="Название" maxlength="200" [value]="name()" (input)="set(name, $any($event.target).value)" />
+        @if (!nameOk()) {
+          <p class="bad">Название — от 1 до 120 знаков</p>
+        }
+      </div>
+    </div>
+    <div class="row">
+      <div class="what"><b>Чтение без входа</b><p>Искать, читать и скачивать без входа. Включайте только во внутренней сети</p></div>
+      <label class="value toggle">
+        <input type="checkbox" role="switch" aria-label="Чтение без входа" [checked]="anonymousRead()" (change)="set(anonymousRead, $any($event.target).checked)" />
+        <span class="knob"></span>{{ anonymousRead() ? 'Разрешено' : 'Запрещено' }}
+      </label>
+    </div>
+    <div class="row">
+      <div class="what"><b>Вход через VITRUVIUS</b><p>Кого пускать с аккаунтом VITRUVIUS</p></div>
+      <div class="value choice">
+        <label><input type="radio" name="sso" aria-label="Всех с аккаунтом" [checked]="ssoAccess() === 'all'" (change)="set(ssoAccess, 'all')" />Всех с аккаунтом</label>
+        <label><input type="radio" name="sso" aria-label="Только по списку в «Люди и ключи»" [checked]="ssoAccess() === 'list'" (change)="set(ssoAccess, 'list')" />Только по списку в «Люди и ключи»</label>
+      </div>
+    </div>
+    <div class="row">
+      <div class="what"><b>Обход папки</b><p>Как часто искать новые, изменённые и удалённые файлы</p></div>
+      <div class="value">
+        <label class="minutes">каждые
+          <input class="field" type="number" min="1" max="1440" step="1" aria-label="Минут между обходами" [value]="scanMinutes()" (input)="set(scanMinutes, $any($event.target).valueAsNumber)" />
+          минут</label>
+        @if (!minutesOk()) {
+          <p class="bad">Обход — от 1 до 1440 минут</p>
+        }
+      </div>
+    </div>
+    <div class="row">
+      <div class="what"><b>Папка с документами</b><p>Задаётся при установке в compose.yaml, здесь не меняется</p></div>
+      <div class="value">
+        <input class="field mono" aria-label="Папка с документами" readonly value="/library · только чтение" />
+      </div>
+    </div>
+  </div>
+}

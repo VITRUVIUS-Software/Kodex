@@ -1,0 +1,115 @@
+<kdx-admin-head title="Люди и ключи">
+  <button type="button" class="btn primary" (click)="startAdding()"><i class="pi pi-plus"></i>Добавить человека</button>
+</kdx-admin-head>
+
+<div class="cards">
+  <section class="panel card">
+    <i class="pi pi-key"></i>
+    <div><b>Ключи доступа</b><p>Человека заводит администратор и выдаёт ключ. Ключ показывается один раз.</p></div>
+    <span class="tag ok">Включён</span>
+  </section>
+  <section class="panel card">
+    <i class="pi pi-user"></i>
+    <div>
+      <b>Вход через VITRUVIUS</b>
+      @if (session.info()?.sso) {
+        <p>
+          @if (settings(); as s) {
+            Пускать: {{ s.ssoAccess === 'all' ? 'всех с аккаунтом' : 'только по списку ниже' }}.
+          }
+          Организация — из аккаунта VITRUVIUS.
+        </p>
+      } @else {
+        <p>Подключается при установке сервиса.</p>
+      }
+    </div>
+    <span class="tag" [class.ok]="session.info()?.sso">{{ session.info()?.sso ? 'Включён' : 'Выключен' }}</span>
+  </section>
+</div>
+
+@if (problem()) {
+  <p class="bad" role="alert">{{ problem() }}</p>
+}
+
+@if (newKey(); as k) {
+  <section class="banner">
+    <p class="head">
+      <i class="pi pi-check"></i><b>Новый ключ для «{{ k.name }}»</b>
+      <span>Скопируйте сейчас: больше он не покажется.{{ k.replaced ? ' Старый ключ отозван.' : '' }}</span>
+    </p>
+    <div class="key">
+      <code class="mono">{{ k.key }}</code>
+      <button type="button" class="btn" (click)="copy(k.key)"><i class="pi pi-copy"></i>{{ copied() ? 'Скопировано' : 'Копировать' }}</button>
+    </div>
+    @if (copied() === false) {
+      <p class="bad" role="alert">Не получилось скопировать: выделите ключ и скопируйте вручную.</p>
+    }
+    <p class="hint">Ключ вставляют в браузере на странице входа и в Kaska Studio → Настройки → «Нормы организации».</p>
+  </section>
+}
+
+<table>
+  <thead>
+    <tr><th class="caps">Человек</th><th class="caps">Вход</th><th class="caps">Роль</th><th class="caps">Последний раз</th><th></th></tr>
+  </thead>
+  <tbody>
+    @for (p of people(); track p.id) {
+      <tr>
+        <td>
+          {{ p.name }}
+          @if (!p.admitted) {
+            <span class="tag soon">Ждёт допуска</span>
+          }
+          @if (p.note) {
+            <small>{{ p.note }}</small>
+          }
+        </td>
+        <td>
+          @if (p.signIn === 'vitruvius') {
+            <i class="pi pi-user"></i>VITRUVIUS
+            @if (p.keyHint) {
+              <small>Ключ <span class="mono">kdx_…{{ p.keyHint }}</span></small>
+            }
+          } @else if (p.keyHint) {
+            <i class="pi pi-key"></i>Ключ <span class="mono">kdx_…{{ p.keyHint }}</span>
+          } @else {
+            <span class="none">Ключа нет</span>
+          }
+        </td>
+        <td><span class="tag">{{ p.admin ? 'Администратор' : 'Читатель' }}</span></td>
+        <td class="seen">{{ when(p.lastSeenAt) }}</td>
+        <td class="end">
+          @if (!p.admitted) {
+            <button type="button" class="btn primary small" (click)="update(p, { admitted: true })">Пустить</button>
+          }
+          <button type="button" class="link" (click)="renew(p)">Новый ключ</button>
+          @if (p.keyHint) {
+            <button type="button" class="link bad" (click)="revoke(p, $event)">Отозвать</button>
+          }
+          @if (p.id !== session.me()?.id) {
+            <button type="button" class="link" (click)="update(p, { admin: !p.admin })">{{ p.admin ? 'Снять админа' : 'Сделать админом' }}</button>
+            <button type="button" class="link" (click)="remove(p, $event)">Убрать</button>
+          }
+        </td>
+      </tr>
+    }
+  </tbody>
+</table>
+
+@if (adding()) {
+  <p-dialog header="Добавить человека" [visible]="true" (visibleChange)="$event || adding.set(false)" [modal]="true" [draggable]="false" appendTo="body" [style]="{ width: '28rem' }">
+    <form (submit)="$event.preventDefault(); add()">
+      <input class="field" aria-label="Имя" placeholder="Имя" maxlength="120" [value]="name()" (input)="name.set($any($event.target).value)" />
+      <input class="field" aria-label="Заметка" placeholder="Заметка: отдел, должность" maxlength="500" [value]="note()" (input)="note.set($any($event.target).value)" />
+      @if (dialogProblem()) {
+        <p class="bad" role="alert">{{ dialogProblem() }}</p>
+      }
+      <div class="actions">
+        <button type="submit" class="btn primary" [disabled]="!name().trim()">Добавить</button>
+        <button type="button" class="btn" (click)="adding.set(false)">Отмена</button>
+      </div>
+    </form>
+  </p-dialog>
+}
+
+<p-confirmpopup />

@@ -1,0 +1,18 @@
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+.card {
+  display: flex; align-items: flex-start; gap: 12px; padding: 16px;
+  > i { margin-top: 3px; font-size: 18px; }
+  div { flex: 1; } p { margin: 4px 0 0; color: var(--kdx-muted); font-size: 13px; }
+}
+td .pi { margin-right: 8px; color: var(--kdx-muted); }
+.card > .pi { margin-right: 0; color: var(--kdx-ink); }
+.small { padding: 3px 10px; font-size: 13px; }
+td .tag.soon { margin-left: 8px; }
+.seen { color: var(--kdx-muted); white-space: nowrap; }
+
+.banner {
+  margin-bottom: 24px; padding: 18px 20px; background: #ecf6ee; border: 1px solid var(--kdx-ok);
+  p { margin: 0; } .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; .pi { color: var(--kdx-ok); } span { color: var(--kdx-muted); font-size: 13px; } }
+  .key { display: flex; gap: 8px; margin: 12px 0; code { padding: 8px 12px; background: var(--kdx-surface); border: 1px solid var(--kdx-line); user-select: all; } }
+  .hint { color: var(--kdx-muted); font-size: 13px; }
+}
