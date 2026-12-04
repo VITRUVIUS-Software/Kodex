@@ -51,7 +51,11 @@ public sealed class ReaderRequirement : AuthorizationHandler<ReaderRequirement>,
             return;
         }
         // Not failed otherwise: an unsigned visitor then gets a challenge (401), the sign-in page, not a 403.
-        var http = (HttpContext)context.Resource!;
+        // Only endpoint routing calls this, with the request as the resource; anything else is refused.
+        if (context.Resource is not HttpContext http)
+        {
+            return;
+        }
         var services = http.RequestServices;
         if ((await Settings.ReadAsync(services.GetRequiredService<KodexDbContext>(), services.GetRequiredService<IMemoryCache>(), http.RequestAborted)).AnonymousRead)
         {

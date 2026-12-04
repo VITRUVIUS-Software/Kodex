@@ -109,6 +109,29 @@ public sealed class ReadTests
     }
 
     [Fact]
+    public async Task Unreadable_file_is_file_missing()
+    {
+        await using var library = await LibraryApp.StartAsync(this.database, anonymousRead: true);
+        var plain = library.Folder.Add(LibraryFolder.Sp, 10, 1, "СП РК 77.51-1-2077", "Занятый", "locked.pdf", LibraryFolder.Pdf($"Locked {Guid.NewGuid()} body text"));
+        library.Folder.AddUnlisted("locked.zip", LibraryFolder.Zip(("inner.pdf", LibraryFolder.Pdf($"Inner {Guid.NewGuid()} body text"))));
+        library.Folder.Seal();
+        await library.ScanAsync();
+        var ids = new[] { await library.IdOf(plain), (await this.database.QueryAsync<Guid>("select id from kodex.documents where entry = 'inner.pdf'")).ToString() };
+
+        // A copy in progress holds the file: it is there, but cannot be opened.
+        using (new FileStream(Path.Combine(library.Folder.Path, LibraryFolder.Sp, "locked.pdf"), FileMode.Open, FileAccess.Read, FileShare.None))
+        using (new FileStream(Path.Combine(library.Folder.Path, "locked.zip"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            foreach (var id in ids)
+            {
+                using var response = await library.GetAsync($"/api/norms/documents/{id}/file");
+                Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+                Assert.Contains("\"file-missing\"", await response.Content.ReadAsStringAsync(Ct));
+            }
+        }
+    }
+
+    [Fact]
     public async Task Anonymous_read_off_closes_every_norms_endpoint_but_not_info()
     {
         await using var library = await LibraryApp.StartAsync(this.database, anonymousRead: false);
