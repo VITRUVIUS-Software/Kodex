@@ -45,6 +45,7 @@
     @if (problem()) {
       <p class="bad" role="alert">{{ problem() }}</p>
     }
+    <p class="notice" role="status">{{ notice() }}</p>
     @if (doc(); as d) {
       <div class="bar">
         @if (d.status === 'indexed') {

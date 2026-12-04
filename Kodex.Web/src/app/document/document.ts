@@ -3,8 +3,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MenuItem } from 'primeng/api';
 import { Menu } from 'primeng/menu';
-import { Subject, catchError, combineLatest, distinctUntilChanged, map, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
+import { Observable, Subject, catchError, combineLatest, distinctUntilChanged, map, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
 import { Api, Hit, Mark, NormDocument, Pack, Page } from '../api';
+import { copyText } from '../clipboard';
 import { errorText } from '../errors';
 import { LAST_SEARCH } from '../search/search';
 import { snippetParts } from '../search/snippet';
@@ -42,7 +43,10 @@ export class DocumentPage {
   protected readonly find = signal('');
   /** Null while nothing is asked inside the document. */
   protected readonly found = signal<Hit[] | null>(null);
+  /** A refusal of the last action; the next action or a page turn clears it. */
   protected readonly problem = signal('');
+  /** A quiet word that the last action worked («Скопировано»). */
+  protected readonly notice = signal('');
   protected readonly pageProblem = signal('');
 
   /** The selected quote and where its toolbar stands; null when nothing is selected in the page text. */
@@ -93,7 +97,11 @@ export class DocumentPage {
     const route = inject(ActivatedRoute);
     const id$ = route.paramMap.pipe(map((p) => p.get('id') ?? ''), distinctUntilChanged());
     const query = route.queryParamMap;
-    const n$ = query.pipe(map((p) => Math.max(1, Number.parseInt(p.get('page') ?? '', 10) || 1)), distinctUntilChanged());
+    const n$ = query.pipe(
+      map((p) => Math.max(1, Number.parseInt(p.get('page') ?? '', 10) || 1)),
+      distinctUntilChanged(),
+      tap(() => this.say('')),
+    );
 
     const doc$ = id$.pipe(
       tap(() => this.problem.set('')),
@@ -113,6 +121,8 @@ export class DocumentPage {
       .pipe(
         tap(([, n]) => {
           this.n.set(n);
+          // The old text goes at once: while the new page loads nothing of the old one can be selected and marked under the new number.
+          this.page.set(null);
           this.pageProblem.set('');
           this.selection.set(null);
           // A quote belongs to its page: a half-written mark does not move with the reader.
@@ -171,17 +181,16 @@ export class DocumentPage {
 
   protected download(): void {
     const d = this.doc();
-    if (d) this.api.downloadFile(d.id).catch((e) => this.problem.set(errorText(e)));
+    if (!d) return;
+    this.say('');
+    this.api.downloadFile(d.id).catch((e) => this.problem.set(errorText(e)));
   }
 
   protected toggleFavorite(): void {
     const d = this.doc();
     if (!d) return;
     const on = this.favorite();
-    (on ? this.api.removeFavorite(d.id) : this.api.addFavorite(d.id)).subscribe({
-      next: () => this.favorite.set(!on),
-      error: (e) => this.problem.set(errorText(e)),
-    });
+    this.act(on ? this.api.removeFavorite(d.id) : this.api.addFavorite(d.id), () => this.favorite.set(!on));
   }
 
   /** Takes the quote from a selection inside the page text; any other selection hides the toolbar. */
@@ -203,12 +212,9 @@ export class DocumentPage {
   protected mark(quote: string): void {
     const p = this.page();
     if (!p) return;
-    this.api.addMark({ documentId: p.documentId, page: p.page, quote, visibility: 'private' }).subscribe({
-      next: () => {
-        this.unselect();
-        this.reload.next();
-      },
-      error: (e) => this.problem.set(errorText(e)),
+    this.act(this.api.addMark({ documentId: p.documentId, page: p.page, quote, visibility: 'private' }), () => {
+      this.unselect();
+      this.reload.next();
     });
   }
 
@@ -217,17 +223,28 @@ export class DocumentPage {
     this.unselect();
   }
 
-  protected copy(quote: string): void {
+  protected async copy(quote: string): Promise<void> {
     const d = this.doc();
-    const text = `«${quote}» (${d?.designation ?? d?.title}, стр. ${this.page()?.page})`;
-    navigator.clipboard.writeText(text).then(
-      () => this.unselect(),
-      () => this.problem.set('Не получилось скопировать: браузер не дал доступ к буферу обмена.'),
-    );
+    this.say('');
+    if (await copyText(`«${quote}» (${d?.designation ?? d?.title}, стр. ${this.page()?.page})`)) {
+      this.unselect();
+      this.notice.set('Скопировано');
+    } else this.problem.set('Не удалось скопировать — выделите и скопируйте вручную');
   }
 
   protected changed(): void {
     this.reload.next();
+  }
+
+  /** Clears the word of the last action and runs the next one; a refusal is shown in its place. */
+  private act(request: Observable<unknown>, done: () => void): void {
+    this.say('');
+    request.subscribe({ next: done, error: (e) => this.problem.set(errorText(e)) });
+  }
+
+  private say(notice: string): void {
+    this.problem.set('');
+    this.notice.set(notice);
   }
 
   private unselect(): void {
@@ -245,9 +262,6 @@ export class DocumentPage {
 
   private togglePack(p: Pack, has: boolean): void {
     const id = this.doc()!.id;
-    (has ? this.api.removeFromPack(p.id, id) : this.api.addToPack(p.id, id)).subscribe({
-      next: () => this.loadPacks(),
-      error: (e) => this.problem.set(errorText(e)),
-    });
+    this.act(has ? this.api.removeFromPack(p.id, id) : this.api.addToPack(p.id, id), () => this.loadPacks());
   }
 }
