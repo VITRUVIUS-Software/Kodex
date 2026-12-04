@@ -117,8 +117,20 @@ export class DocumentPage {
     );
     doc$.pipe(takeUntilDestroyed()).subscribe((d) => this.doc.set(d));
 
+    // A page outside 1…pageCount (or not a number) is put right in the address, in place, so back does not return to it.
+    combineLatest([doc$, query.pipe(map((p) => p.get('page')), distinctUntilChanged())])
+      .pipe(takeUntilDestroyed())
+      .subscribe(([d, raw]) => {
+        if (raw === null || d?.status !== 'indexed' || !d.pageCount) return;
+        const page = Math.min(d.pageCount, Math.max(1, Number.parseInt(raw, 10) || 1));
+        if (String(page) !== raw) void this.router.navigate([], { queryParams: { page }, queryParamsHandling: 'merge', replaceUrl: true });
+      });
+
     combineLatest([doc$, n$])
       .pipe(
+        // Never ask for a page the document does not have; the address is put right above.
+        map(([d, n]) => [d, d?.status === 'indexed' && d.pageCount ? Math.min(n, d.pageCount) : n] as const),
+        distinctUntilChanged((a, b) => a[0] === b[0] && a[1] === b[1]),
         tap(([, n]) => {
           this.n.set(n);
           // The old text goes at once: while the new page loads nothing of the old one can be selected and marked under the new number.
