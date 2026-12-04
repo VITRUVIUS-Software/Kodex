@@ -310,6 +310,62 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task A_file_name_over_255_bytes_is_indexed()
+    {
+        // 140 Cyrillic letters are 280 bytes of UTF-8: NTFS takes the name (255 UTF-16 units), Linux would not (255 bytes).
+        var name = new string('Ж', 140) + ".pdf";
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        this.folder.AddUnlisted(name, LibraryFolder.Pdf("Text of a norm with a very long name"));
+
+        var summary = await this.ScanAsync();
+
+        Assert.Null(summary.Error);
+        Assert.Equal(["a.pdf", name], (await this.DocumentsAsync()).Select(d => d.Path));
+        Assert.All(await this.DocumentsAsync(), d => Assert.Equal("indexed", d.Status));
+    }
+
+    [Fact]
+    public async Task A_folder_that_cannot_be_listed_keeps_its_documents_and_the_scan_goes_on()
+    {
+        // Under Linux a name over 255 bytes (from an NTFS share) breaks the listing of its folder with an I/O error;
+        // a folder the service may not list breaks the same way, and only that one can be made on Windows.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the folder is made unlistable with a Windows ACL");
+        this.folder.AddUnlisted(Path.Combine("МЧС", "b.pdf"), LibraryFolder.Pdf("Text of a norm in a folder"));
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        await this.ScanAsync();
+        var before = await this.DocumentsAsync();
+        this.folder.AddUnlisted("c.pdf", LibraryFolder.Pdf("Some text of a building norm added later"));
+
+        if (OperatingSystem.IsWindows())
+        {
+            var directory = new DirectoryInfo(Path.Combine(this.folder.Path, "МЧС"));
+            var deny = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+            var security = directory.GetAccessControl();
+            security.AddAccessRule(deny);
+            directory.SetAccessControl(security);
+            ScanSummary summary;
+            try
+            {
+                summary = await this.ScanAsync();
+            }
+            finally
+            {
+                security.RemoveAccessRule(deny);
+                directory.SetAccessControl(security);
+            }
+
+            var after = await this.DocumentsAsync();
+            Assert.Null(summary.Error);
+            Assert.Equal(0, summary.Missing);
+            Assert.Equal(["a.pdf", "c.pdf", "МЧС/b.pdf"], after.Select(d => d.Path));
+            Assert.All(after, d => Assert.Equal("indexed", d.Status));
+            var kept = after.Single(d => d.Path == "МЧС/b.pdf");
+            Assert.Equal(before.Single(d => d.Path == "МЧС/b.pdf").Id, kept.Id);
+            Assert.Equal(1, await this.PagesAsync(kept));
+        }
+    }
+
+    [Fact]
     public async Task An_archive_that_cannot_be_opened_keeps_its_entries()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "FileShare.None locks the file only on Windows");
