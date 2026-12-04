@@ -38,5 +38,17 @@ public sealed class KodexDbContext : DbContext
             page.Property(p => p.Search).HasColumnType("tsvector");
             page.HasIndex(p => p.Search).HasMethod("gin");
         });
+        modelBuilder.Entity<Settings>(settings =>
+        {
+            // One row: the key can only be 1, and migrate creates it, so the service never runs without settings.
+            settings.ToTable("settings", t =>
+            {
+                t.HasCheckConstraint("ck_settings_single", "id = 1");
+                t.HasCheckConstraint("ck_settings_sso_access", "sso_access in ('all', 'list')");
+            });
+            settings.HasKey(s => s.Id);
+            settings.Property(s => s.Id).ValueGeneratedNever();
+            settings.HasData(new Settings());
+        });
     }
 }

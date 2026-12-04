@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace Kodex.Library;
 
 /// <summary>Scans the library when the service starts and then every few minutes, unless a scan is already running.</summary>
@@ -20,7 +22,7 @@ public sealed class ScanLoop : BackgroundService
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var minutes = this.Minutes();
+            var minutes = await this.MinutesAsync(stoppingToken);
             if (minutes > 0 && this.state.TryStart())
             {
                 await this.ScanAsync(stoppingToken);
@@ -30,8 +32,27 @@ public sealed class ScanLoop : BackgroundService
         }
     }
 
-    // Read each round, so a changed interval applies without a restart. 0 switches the timer off (the tests do).
-    private int Minutes() => this.configuration.GetValue("Kodex:ScanMinutes", 10);
+    // Read each round, so a changed interval applies without a restart. 0 switches the timer off.
+    // Configuration wins over the settings row: the tests set 0 there, so no timed scan ever starts under them.
+    private async Task<int> MinutesAsync(CancellationToken cancellationToken)
+    {
+        if (this.configuration.GetValue<int?>("Kodex:ScanMinutes") is { } configured)
+        {
+            return configured;
+        }
+        try
+        {
+            await using var scope = this.scopes.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<KodexDbContext>();
+            return await database.Set<Settings>().AsNoTracking().Select(s => s.ScanMinutes).SingleAsync(cancellationToken);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // An exception here would stop the loop for good; the database may be back next minute.
+            this.logger.LogError(e, "Scan interval could not be read");
+            return 0;
+        }
+    }
 
     private async Task ScanAsync(CancellationToken cancellationToken)
     {
