@@ -125,4 +125,16 @@ public sealed class ExtractionTests : IDisposable
 
         Assert.Equal("Из сайдкара", SourceMetadata.Load(this.folder.Path).For(path).Title);
     }
+
+    [Fact]
+    public void Empty_sidecar_fields_fall_back_to_the_file_name()
+    {
+        var path = this.Put(Path.Combine("МЧС", "СТ РК 1-2020 Название.pdf"), LibraryFolder.Pdf("x"));
+        this.Put(Path.Combine("МЧС", "СТ РК 1-2020 Название.pdf.json"), """{"designation":"","title":"  ","section":"Материалы"}"""u8.ToArray());
+
+        var meta = SourceMetadata.Load(this.folder.Path).For(path);
+        Assert.Equal("СТ РК 1-2020", meta.Designation);
+        Assert.Equal("СТ РК 1-2020 Название", meta.Title);
+        Assert.Equal("Материалы", meta.Section);
+    }
 }

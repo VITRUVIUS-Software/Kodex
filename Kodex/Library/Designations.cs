@@ -10,7 +10,8 @@ public static partial class Designations
 
     // Longest first: "ткcн рк" before "тк". The title is folded first, so "ISO" arrives as "isо" (Latin o became Cyrillic)
     // and "EN" as "еn". "сто" may be followed by letters after a dash ("СТО-КЖ-04"), not only digits.
-    [GeneratedRegex(@"^\s*(снип\s+рк|тксн\s+рк|нзтп\s+рк|сп\s+рк|сн\s+рк|нтп\s+рк|рдс\s+рк|ст\s+рк|мсн|мсп|тк)(?:\s+[еe][nн])?\s+\d[\d.\-–—/:]*\d"
+    // A national standard may adopt another one: "СП РК EN …", "СТ РК ISO …", "СТ РК ГОСТ Р …".
+    [GeneratedRegex(@"^\s*(снип\s+рк|тксн\s+рк|нзтп\s+рк|сп\s+рк|сн\s+рк|нтп\s+рк|рдс\s+рк|ст\s+рк|мсн|мсп|тк)(?:\s+(?:[еe][nн]|is[оo]|гост(?:\s+р)?))?\s+\d[\d.\-–—/:]*\d"
         + @"|^\s*(?:гост(?:\s+(?:р|is[оo]|[еe]n))?|снип|сп|is[оo]|[еe]n|сто(?:-[а-яё]{1,6})*)[\s\-]+\d[\d.\-–—/:]*\d")]
     private static partial Regex Head();
 
