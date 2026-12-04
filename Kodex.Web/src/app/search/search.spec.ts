@@ -88,6 +88,21 @@ describe('Search page', () => {
     expect(asked).toEqual([]);
   });
 
+  it('shows a hint in the results area when there is no query', async () => {
+    await open('/search');
+    expect(page.querySelector('.results .hint')?.textContent?.trim()).toBe('Введите обозначение или слова — например, «ГОСТ 10180» или «защитный слой бетона».');
+  });
+
+  it('shows the hint for a blank query too', async () => {
+    await open('/search?q=%20%20');
+    expect(page.querySelector('.results .hint')).not.toBeNull();
+  });
+
+  it('has no hint while a query is answered', async () => {
+    await open('/search?q=слой', { hits: [hit('a', 1)] });
+    expect(page.querySelector('.hint')).toBeNull();
+  });
+
   it('sends nothing for a box that is blank after trimming', async () => {
     await open('/search?q=%20%20');
     expect(asked).toEqual([]);
