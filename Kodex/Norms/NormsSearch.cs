@@ -23,25 +23,35 @@ public static class NormsSearch
     private const char Start = '';
     private const char Stop = '';
 
-    /// <summary><paramref name="pack"/> narrows the search to that pack's documents; a pack the caller cannot see is not found.</summary>
-    public static async Task<IResult> HandleAsync(string? q, int? limit, string? pack, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    /// <summary>
+    /// <paramref name="pack"/>, <paramref name="section"/> and <paramref name="document"/> narrow the search; a pack the caller
+    /// cannot see and a document gone from the library are not found.
+    /// </summary>
+    public static async Task<IResult> HandleAsync(string? q, int? limit, string? pack, string? section, string? document, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
     {
         var query = q?.Trim() ?? "";
         if (query.Length is 0 or > MaxQuery)
         {
             return Result.Fail("query-invalid").ToProblem();
         }
-        // No pack is matched by Guid.Empty: the flag, not a null parameter, says whether to filter (Npgsql cannot type a bare null).
-        var packId = Guid.Empty;
-        if (pack is not null)
+        if (await PackAsync(pack, user, database, cancellationToken) is not { } packId)
         {
-            if (!Id.TryParse(pack, out var packKey) || !await database.Set<Pack>().Where(p => p.Id == packKey).VisibleTo(database, user.PersonId()).AnyAsync(cancellationToken))
-            {
-                return Result.Fail("not-found").ToProblem(StatusCodes.Status404NotFound);
-            }
-            packId = packKey.Value;
+            return NotFound();
         }
-        var all = pack is null;
+        // No filter is matched by Guid.Empty or "": the flags, not null parameters, say whether to filter (Npgsql cannot type a bare null).
+        var documentId = Guid.Empty;
+        if (document is not null)
+        {
+            if (!Id.TryParse(document, out var documentKey) || !await database.Set<Document>().AnyAsync(d => d.Id == documentKey && d.Status != Document.Missing, cancellationToken))
+            {
+                return NotFound();
+            }
+            documentId = documentKey.Value;
+        }
+        var anyPack = pack is null;
+        var anySection = section is null;
+        var inSection = section ?? "";
+        var anyDocument = document is null;
         var take = Math.Clamp(limit ?? 20, 1, 50);
         var key = Designations.Key(query);
         var prefix = key.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
@@ -51,7 +61,9 @@ public static class NormsSearch
                    1 as page, d.title as snippet
             from kodex.documents d
             where d.status = 'indexed' and d.designation_key like {prefix}
-              and ({all} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = d.id))
+              and ({anyPack} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = d.id))
+              and ({anySection} or d.section = {inSection})
+              and ({anyDocument} or d.id = {documentId})
             order by (d.designation_key = {key}) desc, d.designation_key
             limit {take}
             """).ToListAsync(cancellationToken);
@@ -62,19 +74,53 @@ public static class NormsSearch
                    ts_headline('russian', p.text, p.query, 'MaxWords=40, MinWords=15, MaxFragments=1, StartSel=' || {Start} || ', StopSel=' || {Stop}) as snippet
             from (
                 select p.document_id, p.number, p.text, q.query, ts_rank(p.search, q.query) as rank
-                from kodex.pages p, websearch_to_tsquery('russian', {query}) as q(query)
-                where p.search @@ q.query
-                  and ({all} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = p.document_id))
+                from kodex.pages p
+                join kodex.documents d on d.id = p.document_id
+                cross join websearch_to_tsquery('russian', {query}) as q(query)
+                where p.search @@ q.query and d.status = 'indexed'
+                  and ({anyPack} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = d.id))
+                  and ({anySection} or d.section = {inSection})
+                  and ({anyDocument} or d.id = {documentId})
                 order by rank desc
                 limit {take}
             ) p
             join kodex.documents d on d.id = p.document_id
-            where d.status = 'indexed'
             order by p.rank desc
             """).ToListAsync(cancellationToken);
 
         return Results.Json(byDesignation.Concat(byText).Take(take).Select(row => new NormHit(new Id(row.DocumentId), row.Designation, row.Title, row.Section, row.Page, Cut(row.Snippet))));
     }
+
+    /// <summary>The sections of indexed documents with their counts, for the search filter; <paramref name="pack"/> narrows them as in search.</summary>
+    public static async Task<IResult> SectionsAsync(string? pack, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    {
+        if (await PackAsync(pack, user, database, cancellationToken) is not { } packId)
+        {
+            return NotFound();
+        }
+        var documents = database.Set<Document>().Where(d => d.Status == Document.Indexed);
+        if (pack is not null)
+        {
+            var key = new Id(packId);
+            documents = documents.Where(d => database.Set<PackDocument>().Any(e => e.PackId == key && e.DocumentId == d.Id));
+        }
+        return Results.Json(await documents.GroupBy(d => d.Section).Select(g => new { section = g.Key, count = g.Count() })
+            .OrderBy(g => g.section).ToListAsync(cancellationToken));
+    }
+
+    // Guid.Empty for no pack; null when the pack does not exist or the caller cannot see it (the same answer for both).
+    private static async Task<Guid?> PackAsync(string? pack, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    {
+        if (pack is null)
+        {
+            return Guid.Empty;
+        }
+        return Id.TryParse(pack, out var key) && await database.Set<Pack>().Where(p => p.Id == key).VisibleTo(database, user.PersonId()).AnyAsync(cancellationToken)
+            ? key.Value
+            : null;
+    }
+
+    private static IResult NotFound() => Result.Fail("not-found").ToProblem(StatusCodes.Status404NotFound);
 
     private static string Cut(string text)
     {

@@ -108,6 +108,56 @@ public sealed class SearchTests : IAsyncLifetime
         Assert.Equal(2, System.Text.Json.Nodes.JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsArray().Count);
     }
 
+    [Fact]
+    public async Task Search_narrows_to_a_section_and_to_one_document()
+    {
+        var word = Word("ромашка");
+        var concrete = this.Folder.Add(LibraryFolder.Sp, 10, 31, "СП РК 77.31-1-2077", "Первый", "031.docx", LibraryFolder.Docx([$"Бетон и {word} {Guid.NewGuid()}"]));
+        this.Folder.AddUnlisted(Path.Combine("Арматура", "СП РК 77.32-1-2077 Второй.docx"), LibraryFolder.Docx([$"Арматура и {word} {Guid.NewGuid()}"]));
+        await this.ScanAsync();
+        var first = await this.library.IdOf(concrete);
+
+        Assert.Equal(2, (await this.library.SearchAsync(word)).Count);
+        var inSection = await this.ReadAsync($"/api/norms/search?q={Uri.EscapeDataString(word)}&section={Uri.EscapeDataString("Арматура")}");
+        Assert.Equal("Арматура", Assert.Single(inSection)!["section"]!.GetValue<string>());
+        // A designation hit is narrowed too.
+        Assert.Empty(await this.ReadAsync($"/api/norms/search?q={Uri.EscapeDataString("СП РК 77.31")}&section={Uri.EscapeDataString("Арматура")}"));
+        var inDocument = await this.ReadAsync($"/api/norms/search?q={Uri.EscapeDataString(word)}&document={first}");
+        Assert.Equal(first, Assert.Single(inDocument)!["documentId"]!.GetValue<string>());
+
+        foreach (var document in new[] { Guid.NewGuid().ToString(), "not-an-id" })
+        {
+            using var response = await this.library.GetAsync($"/api/norms/search?q={Uri.EscapeDataString(word)}&document={document}");
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Contains("not-found", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        }
+    }
+
+    [Fact]
+    public async Task Sections_are_listed_with_their_indexed_documents()
+    {
+        this.Folder.Add(LibraryFolder.Sp, 10, 41, "СП РК 77.41-1-2077", "Первый", "041.docx", LibraryFolder.Docx([$"Текст {Guid.NewGuid()}"]));
+        this.Folder.Add(LibraryFolder.Sp, 10, 42, "СП РК 77.42-1-2077", "Второй", "042.docx", LibraryFolder.Docx([$"Текст {Guid.NewGuid()}"]));
+        this.Folder.AddUnlisted(Path.Combine("Арматура", "СП РК 77.43-1-2077 Третий.docx"), LibraryFolder.Docx([$"Текст {Guid.NewGuid()}"]));
+        // A scan has no text to search, so its section is no filter.
+        this.Folder.AddUnlisted(Path.Combine("Сканы", "СП РК 77.44-1-2077.pdf"), LibraryFolder.Pdf("", ""));
+        await this.ScanAsync();
+
+        var sections = await this.ReadAsync("/api/norms/sections");
+
+        Assert.Equal(
+            [("Арматура", 1), ("Свод правил Республики Казахстан (СП РК)", 2)],
+            sections.Select(s => (s!["section"]!.GetValue<string>(), s["count"]!.GetValue<int>())));
+    }
+
+    private async Task<System.Text.Json.Nodes.JsonArray> ReadAsync(string path)
+    {
+        using var response = await this.library.GetAsync(path);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{path}: {(int)response.StatusCode} {body}");
+        return System.Text.Json.Nodes.JsonNode.Parse(body)!.AsArray();
+    }
+
     private async Task ScanAsync()
     {
         this.Folder.Seal();

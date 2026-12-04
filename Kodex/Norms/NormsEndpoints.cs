@@ -17,6 +17,7 @@ public static class NormsEndpoints
     {
         var norms = app.MapGroup("/api/norms").RequireAuthorization(Settings.ReaderPolicy);
         norms.MapGet("/search", NormsSearch.HandleAsync);
+        norms.MapGet("/sections", NormsSearch.SectionsAsync);
         norms.MapGet("/documents/{id}", DocumentAsync);
         norms.MapGet("/documents/{id}/file", FileAsync);
         norms.MapGet("/documents/{id}/pages/{page:int}", PageAsync);
