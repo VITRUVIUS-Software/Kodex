@@ -52,12 +52,16 @@ public sealed class LibraryScanner
 
     public async Task<ScanSummary> RunAsync(CancellationToken cancellationToken)
     {
-        var files = Directory.Exists(this.library) ? this.Files() : [];
+        if (!this.Reachable())
+        {
+            return new ScanSummary(0, 0, 0, 0, 0, Unavailable);
+        }
+        var files = this.Files();
         // Untracked: a save then touches one row, not the whole library (a tracked set makes the first scan quadratic).
         var documents = await this.database.Set<Document>().AsNoTracking().ToListAsync(cancellationToken);
         // A mount that is not up yet looks just like a library whose files were all deleted; the first is far likelier,
         // and taking it for the second would mark every document missing and drop its text.
-        if (!Directory.Exists(this.library) || (files.Count == 0 && documents.Any(d => d.Status != Document.Missing)))
+        if (files.Count == 0 && documents.Any(d => d.Status != Document.Missing))
         {
             return new ScanSummary(0, 0, 0, 0, 0, Unavailable);
         }
@@ -74,14 +78,31 @@ public sealed class LibraryScanner
         {
             cancellationToken.ThrowIfCancellationRequested();
             this.state.Current = relative;
+            this.Reading?.Invoke(relative);
+            var existing = byPath[relative].ToList();
             try
             {
-                await this.ScanFileAsync(path, relative, meta, byPath[relative].ToList(), cancellationToken);
+                await this.ScanFileAsync(path, relative, meta, existing, cancellationToken);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                // One file that cannot be read (a copy in progress, no permission) never stops the scan.
-                await this.RefuseAsync(relative, null, meta, e, cancellationToken);
+                // The share dropped mid-scan: every file left would fail the same way and lose its text, and the
+                // missing pass would drop the rest. Stop here; what was not reached stays as it was.
+                if (!this.Reachable())
+                {
+                    return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, 0, Unavailable);
+                }
+                if (e is IOException or UnauthorizedAccessException && existing.Any(d => d.Entry is not null))
+                {
+                    // An archive that cannot be opened now keeps its entries as they were (and adds no row for itself);
+                    // their old stamps make the next scan try it again.
+                    this.seen.UnionWith(existing);
+                }
+                else
+                {
+                    // One file that cannot be read (a copy in progress, no permission) never stops the scan.
+                    await this.RefuseAsync(relative, null, meta, e, cancellationToken);
+                }
             }
             this.state.Done++;
         }
@@ -98,6 +119,24 @@ public sealed class LibraryScanner
             missing++;
         }
         return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, missing, null);
+    }
+
+    /// <summary>Called with each file before it is read; lets a test drop the share at a given file.</summary>
+    internal Action<string>? Reading { get; set; }
+
+    // The root is there and this user may list it. Not ignoring inaccessible entries, so a folder the service
+    // cannot read is "unavailable", not an empty library (which on a first install would look like success).
+    private bool Reachable()
+    {
+        try
+        {
+            _ = Directory.EnumerateFileSystemEntries(this.library).Any();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     // Documents only: catalogue (_meta) and sidecar JSONs describe them, and the catalogue may say a file is skipped (price collections).

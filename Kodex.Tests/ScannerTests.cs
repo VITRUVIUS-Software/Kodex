@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Kodex.Library;
 using Kodex.Tests.Testing;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -30,10 +32,12 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
 
     public void Dispose() => this.folder.Dispose();
 
-    private async Task<ScanSummary> ScanAsync()
+    private async Task<ScanSummary> ScanAsync(Action<string>? reading = null)
     {
         await using var scope = this.app.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<LibraryScanner>().RunAsync(TestContext.Current.CancellationToken);
+        var scanner = scope.ServiceProvider.GetRequiredService<LibraryScanner>();
+        scanner.Reading = reading;
+        return await scanner.RunAsync(TestContext.Current.CancellationToken);
     }
 
     private async Task<List<Document>> DocumentsAsync()
@@ -235,5 +239,98 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
 
         var document = Assert.Single(await this.DocumentsAsync());
         Assert.Equal("Заголовок", document.Title);
+    }
+
+    [Fact]
+    public async Task A_share_that_drops_mid_scan_leaves_the_rest_as_it_was()
+    {
+        foreach (var name in new[] { "a.pdf", "b.pdf", "c.zip" })
+        {
+            this.folder.AddUnlisted(name, name.EndsWith(".zip", StringComparison.Ordinal) ? LibraryFolder.Zip(("x.pdf", LibraryFolder.Pdf("Some text of a building norm in an archive"))) : LibraryFolder.Pdf($"Some text of a building norm in {name}"));
+        }
+        await this.ScanAsync();
+        var before = await this.DocumentsAsync();
+
+        // The share goes away once a.pdf is read.
+        var away = this.folder.Path + "-away";
+        ScanSummary summary;
+        try
+        {
+            summary = await this.ScanAsync(relative =>
+            {
+                if (relative == "b.pdf")
+                {
+                    Directory.Move(this.folder.Path, away);
+                }
+            });
+        }
+        finally
+        {
+            Directory.Move(away, this.folder.Path);
+        }
+
+        var after = await this.DocumentsAsync();
+        Assert.Equal("library-unavailable", summary.Error);
+        Assert.Equal(1, summary.Unchanged);
+        Assert.Equal(before.Select(d => (d.Id, d.Entry, d.Status, d.Size)), after.Select(d => (d.Id, d.Entry, d.Status, d.Size)));
+        Assert.All(after, d => Assert.Equal("indexed", d.Status));
+        foreach (var document in after)
+        {
+            Assert.Equal(1, await this.PagesAsync(document));
+        }
+    }
+
+    [Fact]
+    public async Task A_library_root_the_service_cannot_read_is_unavailable()
+    {
+        // Windows ACLs here; a root user on Linux reads anything, so a mode change would prove nothing.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the root is made unreadable with a Windows ACL");
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        if (OperatingSystem.IsWindows())
+        {
+            var directory = new DirectoryInfo(this.folder.Path);
+            var deny = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+            var security = directory.GetAccessControl();
+            security.AddAccessRule(deny);
+            directory.SetAccessControl(security);
+            ScanSummary summary;
+            try
+            {
+                summary = await this.ScanAsync();
+            }
+            finally
+            {
+                security.RemoveAccessRule(deny);
+                directory.SetAccessControl(security);
+            }
+
+            Assert.Equal("library-unavailable", summary.Error);
+            Assert.Empty(await this.DocumentsAsync());
+        }
+    }
+
+    [Fact]
+    public async Task An_archive_that_cannot_be_opened_keeps_its_entries()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "FileShare.None locks the file only on Windows");
+        this.folder.AddUnlisted("a.zip", LibraryFolder.Zip(("x.pdf", LibraryFolder.Pdf("First wording of a building norm")), ("y.pdf", LibraryFolder.Pdf("Second file of a building norm"))));
+        await this.ScanAsync();
+        var before = await this.DocumentsAsync();
+
+        this.folder.AddUnlisted("a.zip", LibraryFolder.Zip(("x.pdf", LibraryFolder.Pdf("Amended wording of a building norm")), ("y.pdf", LibraryFolder.Pdf("Second file of a building norm"))));
+        ScanSummary summary;
+        await using (new FileStream(Path.Combine(this.folder.Path, "a.zip"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            summary = await this.ScanAsync();
+        }
+
+        // No row for the archive itself, and the entries are neither missing nor changed.
+        Assert.Null(summary.Error);
+        Assert.Equal(before.Select(d => (d.Id, d.Entry, d.Status, d.Size)), (await this.DocumentsAsync()).Select(d => (d.Id, d.Entry, d.Status, d.Size)));
+
+        await this.ScanAsync();
+        var after = await this.DocumentsAsync();
+        Assert.Equal(2, after.Count);
+        Assert.Contains("Amended", await this.TextAsync(after[0]));
     }
 }

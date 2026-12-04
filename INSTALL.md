@@ -8,7 +8,7 @@ Russian version (primary): [INSTALL.ru.md](INSTALL.ru.md).
 
 - A Linux server with Docker Engine and Docker Compose v2 (the `docker compose` command). Windows or macOS with Docker Desktop works too.
 - 2 GB of memory, 2 cores. Disk for the database: about as much as the text of the documents (usually less than the files themselves).
-- The document folder, reachable on the server. A network share must be mounted on the server **before** Docker starts.
+- The document folder, reachable on the server. A network share must be mounted on the server **before** Docker starts. Kodex runs as uid 1654, not root: the folder and its files must be readable by any user (or by uid 1654).
 - Port 8080 free (another port is set in `.env`, see below).
 
 ## Install
@@ -113,7 +113,7 @@ The administrator sees two lists of problem files (also as an Excel file: `/api/
 - an unknown format (XLS, a picture and so on): not a document to search, it can be taken out of the folder;
 - the file was being copied during the pass: nothing to do, it is read at the next pass.
 
-If the document folder is not reachable (the network drive did not mount), Kodex leaves what it has read untouched and waits for the next pass. The log shows `library-unavailable`:
+If the document folder is not reachable (the network drive did not mount or dropped during a pass, or Kodex may not read it), Kodex leaves what it has read untouched and waits for the next pass. The log shows `library-unavailable`:
 
 ```sh
 sudo docker compose logs kodex
