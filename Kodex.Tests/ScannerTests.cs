@@ -153,6 +153,52 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Missing_library_root_changes_nothing()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        await this.ScanAsync();
+
+        // The mount is not there at all (moved away and back, so the folder can still be cleaned up).
+        var away = this.folder.Path + "-away";
+        Directory.Move(this.folder.Path, away);
+        ScanSummary summary;
+        try
+        {
+            summary = await this.ScanAsync();
+        }
+        finally
+        {
+            Directory.Move(away, this.folder.Path);
+        }
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal("library-unavailable", summary.Error);
+        Assert.Equal("indexed", document.Status);
+        Assert.Equal(1, await this.PagesAsync(document));
+    }
+
+    [Fact]
+    public async Task A_corrected_sidecar_reaches_an_unchanged_file()
+    {
+        var sidecar = Path.Combine("МЧС", "a.pdf.json");
+        this.folder.AddUnlisted(Path.Combine("МЧС", "a.pdf"), LibraryFolder.Pdf("Some text of a building norm"));
+        this.folder.AddUnlisted(sidecar, """{"designation":"ГОСТ 1-2000","title":"Огнестойкость стен"}"""u8.ToArray());
+        await this.ScanAsync();
+
+        this.folder.AddUnlisted(sidecar, """{"designation":"ГОСТ 2-2010","title":"Звукоизоляция перегородок"}"""u8.ToArray());
+        var summary = await this.ScanAsync();
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal(1, summary.Unchanged);
+        Assert.Equal("ГОСТ 2-2010", document.Designation);
+        Assert.Equal("гост-2-2010", document.DesignationKey);
+        Assert.Equal("Звукоизоляция перегородок", document.Title);
+        Assert.Equal(1, await this.PagesAsync(document));
+        Assert.Equal(1L, await this.database.QueryAsync<long>($"select count(*) from kodex.pages where document_id = '{document.Id}' and search @@ to_tsquery('russian', 'звукоизоляция')"));
+        Assert.Equal(0L, await this.database.QueryAsync<long>($"select count(*) from kodex.pages where document_id = '{document.Id}' and search @@ to_tsquery('russian', 'огнестойкость')"));
+    }
+
+    [Fact]
     public async Task Unreadable_file_is_unsupported_and_the_scan_goes_on()
     {
         // Only Windows refuses to open a file someone holds with FileShare.None; elsewhere the lock is advisory.
