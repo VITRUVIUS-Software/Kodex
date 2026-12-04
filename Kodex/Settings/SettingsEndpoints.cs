@@ -1,0 +1,43 @@
+using Kodex.People;
+using Kodex.Platform;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace Kodex;
+
+public static class SettingsEndpoints
+{
+    public static void MapSettings(this WebApplication app)
+    {
+        var api = app.MapGroup("/api/admin/settings").RequireAuthorization(Person.AdminPolicy);
+        api.MapGet("", ReadAsync);
+        api.MapPut("", SaveAsync);
+    }
+
+    public sealed record SettingsInput(string? Name, bool AnonymousRead, string? SsoAccess, int ScanMinutes);
+
+    private static async Task<IResult> ReadAsync(KodexDbContext database, CancellationToken cancellationToken)
+    {
+        // Straight from the table, not the cache: the admin edits what is stored.
+        var settings = await database.Set<Settings>().AsNoTracking().SingleAsync(cancellationToken);
+        return Results.Json(new { name = settings.Name, anonymousRead = settings.AnonymousRead, ssoAccess = settings.SsoAccess, scanMinutes = settings.ScanMinutes });
+    }
+
+    private static async Task<IResult> SaveAsync(SettingsInput input, KodexDbContext database, IMemoryCache cache, CancellationToken cancellationToken)
+    {
+        var name = input.Name?.Trim() ?? "";
+        if (name.Length is < 1 or > 120 || input.ScanMinutes is < 1 or > 1440 || input.SsoAccess is not (Settings.SsoAll or Settings.SsoList))
+        {
+            return Result.Fail("settings-invalid").ToProblem();
+        }
+        var settings = await database.Set<Settings>().SingleAsync(cancellationToken);
+        settings.Name = name;
+        settings.AnonymousRead = input.AnonymousRead;
+        settings.SsoAccess = input.SsoAccess;
+        settings.ScanMinutes = input.ScanMinutes;
+        await database.SaveChangesAsync(cancellationToken);
+        // Otherwise anonymous reading and the name would lag up to 30 seconds behind on this instance.
+        Settings.Forget(cache);
+        return Results.NoContent();
+    }
+}
