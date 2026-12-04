@@ -70,7 +70,13 @@ public sealed class PacksTests
         await ExpectAsync(await world.Admin.PatchAsJsonAsync($"/api/packs/{own}", new { visibility = "everyone" }, Ct), HttpStatusCode.BadRequest, "pack-invalid");
 
         await ExpectAsync(await world.Admin.PatchAsJsonAsync($"/api/packs/{pack}", new { name = "Общий" }, Ct), HttpStatusCode.NoContent);
-        Assert.Equal("Общий", Assert.Single(await ListAsync(world.A))!["name"]!.GetValue<string>());
+        // An administrator manages packs «для всех» only, not people's own.
+        var shared = await world.PackAsync(world.A, new { name = "Общий А", visibility = "organization" });
+        var hidden = await world.PackAsync(world.A, new { name = "Личный А" });
+        await ExpectAsync(await world.Admin.DeleteAsync($"/api/packs/{shared}", Ct), HttpStatusCode.Forbidden, "not-owner");
+        await ExpectAsync(await world.Admin.DeleteAsync($"/api/packs/{hidden}", Ct), HttpStatusCode.NotFound, "not-found");
+        await ExpectAsync(await world.A.DeleteAsync($"/api/packs/{shared}", Ct), HttpStatusCode.NoContent);
+        Assert.Equal("Общий", Assert.Single(await ListAsync(world.B))!["name"]!.GetValue<string>());
     }
 
     [Fact]
@@ -87,6 +93,11 @@ public sealed class PacksTests
         var shared = Assert.Single(await ListAsync(world.B));
         Assert.Equal(pack, shared!["id"]!.GetValue<string>());
         Assert.False(shared["mine"]!.GetValue<bool>());
+        // Who it is shared with is the owner's to see, not the listed people's.
+        Assert.Empty(shared["sharedWith"]!.AsArray());
+        var listed = Assert.Single(Assert.Single(await ListAsync(world.A))!["sharedWith"]!.AsArray());
+        Assert.Equal(world.BId.ToString(), listed!["id"]!.GetValue<string>());
+        Assert.Equal("Бауыржан", listed["name"]!.GetValue<string>());
         Assert.Equal(2, shared["documents"]!.AsArray().Count);
         Assert.Empty(await ListAsync(world.C));
         // B only reads it; C does not know it exists.
@@ -139,6 +150,11 @@ public sealed class PacksTests
             await ExpectAsync(await client.GetAsync($"/api/norms/search?q={Uri.EscapeDataString(world.Word)}&pack={pack}", Ct), HttpStatusCode.NotFound, "not-found");
         }
         await ExpectAsync(await world.A.GetAsync($"/api/norms/search?q={Uri.EscapeDataString(world.Word)}&pack={Guid.NewGuid()}", Ct), HttpStatusCode.NotFound, "not-found");
+        // A pack «для всех» narrows an anonymous search.
+        var everyone = await world.PackAsync(world.Admin, new { name = "Для всех", visibility = "everyone" });
+        await ExpectAsync(await world.Admin.PutAsync($"/api/packs/{everyone}/documents/{world.Second}", null, Ct), HttpStatusCode.NoContent);
+        var hit = Assert.Single(await SearchAsync(anonymous, world.Word, everyone));
+        Assert.Equal(world.Second, hit!["documentId"]!.GetValue<string>());
         await ExpectAsync(await world.A.GetAsync($"/api/norms/search?q={Uri.EscapeDataString(world.Word)}&pack=not-an-id", Ct), HttpStatusCode.NotFound, "not-found");
     }
 
@@ -183,6 +199,9 @@ public sealed class PacksTests
     {
         await using var world = await World.StartAsync(this.database, anonymousRead: false);
         var viewer = world.BId;
+        var (removedId, _) = await world.Library.App.AddPersonAsync("Ушедший");
+        var (waitingId, _) = await world.Library.App.AddPersonAsync("Ждущий");
+        await world.Library.ExecuteAsync($"update kodex.people set removed = true where id = '{removedId}'; update kodex.people set admitted = false where id = '{waitingId}'");
         (Id? Viewer, Id? Owner, string Visibility, Id[] SharedWith, bool Expected)[] cases =
         [
             (viewer, null, Visibility.Everyone, [], true),
@@ -193,6 +212,8 @@ public sealed class PacksTests
             (viewer, world.AId, Visibility.Private, [], false),
             (viewer, world.AId, Visibility.People, [viewer], true),
             (viewer, viewer, Visibility.Private, [], true),
+            (viewer, removedId, Visibility.Organization, [], false),
+            (viewer, waitingId, Visibility.People, [viewer], false),
         ];
 
         await using var scope = world.Library.App.Services.CreateAsyncScope();
@@ -202,7 +223,7 @@ public sealed class PacksTests
             var pack = new Pack { Name = "p", OwnerId = owner, Visibility = visibility, SharedWith = sharedWith, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow };
             database.Add(pack);
             await database.SaveChangesAsync(Ct);
-            Assert.True(expected == Visibility.CanSee(who, owner, false, visibility, sharedWith), $"memory: {who} {owner} {visibility}");
+            Assert.True(expected == Visibility.CanSee(who, owner, owner == removedId || owner == waitingId, visibility, sharedWith), $"memory: {who} {owner} {visibility}");
             Assert.True(expected == await database.Set<Pack>().Where(p => p.Id == pack.Id).VisibleTo(database, who).AnyAsync(Ct), $"database: {who} {owner} {visibility}");
         }
     }

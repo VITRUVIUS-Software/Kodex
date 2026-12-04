@@ -29,7 +29,10 @@ public static class PacksEndpoints
 
     internal sealed record DocumentView(Id Id, string? Designation, string Title, string Section, string Status);
 
-    internal sealed record PackView(Id Id, string Name, string Visibility, OwnerView? Owner, bool Mine, IReadOnlyList<DocumentView> Documents);
+    internal sealed record PersonView(Id Id, string Name);
+
+    /// <summary><see cref="SharedWith"/> is filled for the owner only: the people a pack is shared with are the owner's business.</summary>
+    internal sealed record PackView(Id Id, string Name, string Visibility, OwnerView? Owner, bool Mine, IReadOnlyList<PersonView> SharedWith, IReadOnlyList<DocumentView> Documents);
 
     private static async Task<IResult> ListAsync(ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
     {
@@ -42,6 +45,7 @@ public static class PacksEndpoints
                 p.Name,
                 p.Visibility,
                 p.OwnerId,
+                p.SharedWith,
                 OwnerName = database.Set<Person>().Where(x => x.Id == p.OwnerId).Select(x => x.Name).FirstOrDefault(),
             })
             .ToListAsync(cancellationToken);
@@ -52,12 +56,17 @@ public static class PacksEndpoints
             .ToListAsync(cancellationToken))
             .OrderBy(x => x.Document.Designation ?? x.Document.Title, StringComparer.Ordinal)
             .ToLookup(x => x.PackId, x => x.Document);
+        bool Mine(Id? owner) => viewer is not null && owner == viewer;
+        var named = packs.Where(p => Mine(p.OwnerId)).SelectMany(p => p.SharedWith).Distinct().ToList();
+        // Removed people stay named: the owner sees who the pack still lists, as for marks.
+        var names = await database.Set<Person>().Where(p => named.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, cancellationToken);
         return Results.Json(packs.Select(p => new PackView(
             p.Id,
             p.Name,
             p.Visibility,
             p.OwnerId is { } owner ? new OwnerView(owner, p.OwnerName ?? "") : null,
-            viewer is not null && p.OwnerId == viewer,
+            Mine(p.OwnerId),
+            Mine(p.OwnerId) ? p.SharedWith.Select(id => new PersonView(id, names.GetValueOrDefault(id, ""))).ToList() : [],
             documents[p.Id].ToList())));
     }
 
