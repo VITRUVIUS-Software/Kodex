@@ -39,6 +39,9 @@
       <span>Обход: раз в {{ s.scanMinutes }} мин</span>
       <span>Папка: /library, только чтение</span>
     </p>
+    @if (s.scan.last?.unlisted?.length) {
+      <p class="unlisted" role="status">Не удалось прочитать список файлов в папках: <span class="mono">{{ s.scan.last!.unlisted.join(', ') }}</span>. Обычно мешает имя файла длиннее 255 байт — переименуйте файл.</p>
+    }
   </section>
 
   <div class="tiles">

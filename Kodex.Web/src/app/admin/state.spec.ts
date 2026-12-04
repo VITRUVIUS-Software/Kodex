@@ -20,7 +20,7 @@ const at = (days: number, h: number, m: number) => {
 const idle = (): AdminState => ({
   scan: {
     running: false, total: 4, done: 4, current: null, startedAt: at(-1, 18, 9), finishedAt: at(-1, 18, 10),
-    nextAt: at(1, 9, 0), last: { indexed: 3, unchanged: 0, scans: 1, unsupported: 0, missing: 0, error: null },
+    nextAt: at(1, 9, 0), last: { indexed: 3, unchanged: 0, scans: 1, unsupported: 0, missing: 0, error: null, unlisted: [] },
   },
   counts: { indexed: 2341, scan: 2, unsupported: 1, missing: 0 },
   pages: 61204,
@@ -150,6 +150,22 @@ describe('State page', () => {
         await open();
         expect(text()).toContain(`Прошлый обход: вчера 18:10, ${words}`);
       }
+    });
+
+    it('warns about the folders the last scan could not list, in mono, with the usual cause', async () => {
+      state.scan.last!.unlisted = ['ГОСТ/Бетоны', 'СП РК'];
+      await open();
+      const warn = page.querySelector('.unlisted')!;
+      expect(warn.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+        'Не удалось прочитать список файлов в папках: ГОСТ/Бетоны, СП РК. Обычно мешает имя файла длиннее 255 байт — переименуйте файл.',
+      );
+      expect(warn.querySelector('.mono')?.textContent).toBe('ГОСТ/Бетоны, СП РК');
+    });
+
+    it('has no warning when every folder was listed', async () => {
+      await open();
+      expect(page.querySelector('.unlisted')).toBeNull();
+      expect(text()).not.toContain('Не удалось прочитать список файлов');
     });
 
     it('says there was no scan yet', async () => {
