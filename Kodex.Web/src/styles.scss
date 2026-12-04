@@ -1,0 +1,39 @@
+// Tokens of Cavendish (staff/src/styles.scss), under this app's own prefix.
+:root {
+  --kdx-ground: #f3f4f1;
+  --kdx-surface: #ffffff;
+  --kdx-ink: #15171c;
+  --kdx-muted: #4b515b;
+  --kdx-line: #c9cdd3;
+  --kdx-line-subtle: #e3e5e8;
+  --kdx-accent: #c2410c;
+  --kdx-ok: #1e7a3c;
+  --kdx-soon: #b45309;
+  --kdx-overdue: #b42318;
+  --kdx-sans: 'IBM Plex Sans', sans-serif;
+  --kdx-mono: 'IBM Plex Mono', monospace;
+}
+
+body {
+  margin: 0;
+  background: var(--kdx-ground);
+  color: var(--kdx-ink);
+  font: 15px/1.5 var(--kdx-sans);
+}
+
+a {
+  color: var(--kdx-accent);
+}
+
+// Designations, file paths and keys.
+.mono {
+  font-family: var(--kdx-mono);
+}
+
+// The small uppercase labels over blocks.
+.caps {
+  color: var(--kdx-muted);
+  font: 500 11px/1.4 var(--kdx-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
