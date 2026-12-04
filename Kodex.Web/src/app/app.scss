@@ -1,0 +1,61 @@
+:host { display: block; }
+
+a { text-decoration: none; }
+
+.brand {
+  display: flex; align-items: center; gap: 12px; color: var(--kdx-ink);
+  .vit { font-weight: 500; letter-spacing: 0.2em; font-size: 14px; }
+  .kdx { font: 400 11px/1 var(--kdx-sans); letter-spacing: 0.2em; color: var(--kdx-muted); }
+}
+
+// Reader: header over the page.
+header {
+  display: flex; align-items: stretch; gap: 24px; padding: 0 24px; height: 56px;
+  background: var(--kdx-surface); border-bottom: 1px solid var(--kdx-line);
+  .brand { align-self: center; }
+}
+.search {
+  align-self: center; position: relative; flex: 0 1 480px;
+  i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--kdx-muted); }
+  input {
+    box-sizing: border-box; width: 100%; height: 36px; padding: 0 12px 0 36px;
+    border: 1px solid var(--kdx-line); background: var(--kdx-surface); color: var(--kdx-ink); font: inherit;
+    &:focus { outline: none; border: 2px solid var(--kdx-ink); padding: 0 11px 0 35px; }
+  }
+}
+header nav {
+  display: flex; gap: 8px;
+  a {
+    display: flex; align-items: center; padding: 0 12px; color: var(--kdx-ink); border-bottom: 2px solid transparent;
+    &.on { font-weight: 600; border-bottom-color: var(--kdx-accent); }
+  }
+}
+.who { margin-left: auto; display: flex; align-items: center; }
+.chip {
+  display: flex; align-items: center; gap: 8px; padding: 4px; border: 0; background: none; color: var(--kdx-ink); font: inherit; cursor: pointer;
+}
+.ini {
+  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; box-sizing: border-box;
+  border: 1px solid var(--kdx-ink); font: 500 11px var(--kdx-mono);
+}
+.reader { display: block; padding: 24px; }
+
+// Admin: sidebar and the page.
+.admin {
+  display: grid; grid-template-columns: 240px 1fr; min-height: 100vh;
+  aside {
+    display: flex; flex-direction: column; background: var(--kdx-surface); border-right: 1px solid var(--kdx-line);
+    .top { padding: 20px 20px 24px; }
+    nav { display: flex; flex-direction: column; gap: 2px; padding: 0 12px; }
+    nav a {
+      display: flex; align-items: center; gap: 12px; padding: 9px 10px; color: var(--kdx-ink); border-left: 3px solid transparent;
+      &.on { background: var(--kdx-line-subtle); border-left-color: var(--kdx-accent); font-weight: 500; }
+    }
+  }
+  .foot {
+    display: flex; flex-direction: column; gap: 2px; margin-top: auto; padding: 20px; font-size: 12px; color: var(--kdx-muted);
+    .back { color: var(--kdx-muted); margin-bottom: 16px; }
+    b { color: var(--kdx-ink); font-size: 13px; }
+  }
+  main { padding: 40px; }
+}

@@ -1,0 +1,58 @@
+<ng-template #brand>
+  <a class="brand" routerLink="/search" aria-label="Kodex">
+    <img src="vitruvius-mark.svg" alt="" width="26" height="26" />
+    <span class="vit">VITRUVIUS</span><span class="kdx">KODEX</span>
+  </a>
+</ng-template>
+
+@switch (part()) {
+  @case ('bare') {
+    <router-outlet />
+  }
+  @case ('admin') {
+    <div class="admin">
+      <aside>
+        <div class="top"><ng-container [ngTemplateOutlet]="brand" /></div>
+        <nav aria-label="Админка">
+          @for (p of adminPages; track p.path) {
+            <a [routerLink]="p.path" routerLinkActive="on"><i class="pi" [class]="p.icon"></i>{{ p.label }}</a>
+          }
+        </nav>
+        <div class="foot">
+          <a routerLink="/search" class="back">← В читалку</a>
+          <b>{{ session.me()?.name }}</b>
+          <span>администратор · вход по ключу</span>
+        </div>
+      </aside>
+      <main><router-outlet /></main>
+    </div>
+  }
+  @default {
+    <header>
+      <ng-container [ngTemplateOutlet]="brand" />
+      <form class="search" role="search" (submit)="$event.preventDefault(); search(box.value)">
+        <i class="pi pi-search"></i>
+        <input #box type="search" aria-label="Поиск по нормам" [value]="query()" placeholder="Поиск по нормам" maxlength="200" />
+      </form>
+      <nav aria-label="Разделы">
+        <a routerLink="/search" routerLinkActive="on">Поиск</a>
+        <a routerLink="/packs" routerLinkActive="on">Паки</a>
+        @if (session.signedIn()) {
+          <a routerLink="/marks" routerLinkActive="on">Пометки</a>
+          <a routerLink="/favorites" routerLinkActive="on">Избранное</a>
+        }
+      </nav>
+      <div class="who">
+        @if (session.me(); as me) {
+          <button type="button" class="chip" (click)="popup.toggle($event)" aria-haspopup="true">
+            <span class="ini">{{ initials() }}</span>{{ me.name }}
+          </button>
+          <p-menu #popup [model]="menu()" [popup]="true" appendTo="body" />
+        } @else {
+          <a routerLink="/sign-in">Войти</a>
+        }
+      </div>
+    </header>
+    <main class="reader"><router-outlet /></main>
+  }
+}
