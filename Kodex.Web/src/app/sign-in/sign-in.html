@@ -14,10 +14,10 @@
       <div class="field">
         <i class="pi pi-key"></i>
         <input id="key" type="password" class="mono" autocomplete="off" spellcheck="false" placeholder="kdx_…"
-               [value]="key()" (input)="key.set($any($event.target).value)" [attr.aria-invalid]="problem() ? true : null" />
+               [value]="key()" (input)="key.set($any($event.target).value)" [attr.aria-invalid]="notice() ? true : null" />
       </div>
-      @if (problem()) {
-        <p class="bad" role="alert">{{ problem() }}</p>
+      @if (notice()) {
+        <p class="bad" role="alert">{{ notice() }}</p>
       } @else {
         <p class="hint">Ключ выдаёт администратор нормативной базы</p>
       }

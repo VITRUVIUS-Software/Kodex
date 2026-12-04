@@ -31,6 +31,8 @@ export class SignIn {
 
   protected readonly key = signal('');
   protected readonly problem = signal('');
+  /** A refusal of the last attempt, or the notice that the stored key was dropped for a person who waits. */
+  protected readonly notice = computed(() => this.problem() || (this.session.waiting() ? codeText('not-admitted') : ''));
   protected readonly busy = signal(false);
 
   protected async submit(): Promise<void> {
@@ -41,7 +43,7 @@ export class SignIn {
     try {
       const result = await this.session.signIn(key);
       if (result === 'ok') await this.router.navigateByUrl(this.returnUrl);
-      else this.problem.set(result === 'bad-key' ? 'Ключ не подошёл.' : codeText('not-admitted') ?? '');
+      else if (result === 'bad-key') this.problem.set('Ключ не подошёл.');
     } catch (e) {
       this.problem.set(errorText(e));
     } finally {

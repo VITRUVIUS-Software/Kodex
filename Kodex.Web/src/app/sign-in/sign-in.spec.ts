@@ -105,6 +105,12 @@ describe('SignIn', () => {
     await shows('Ждёт допуска администратора');
   });
 
+  it('says so when the stored key was dropped because its person waits for the administrator', async () => {
+    await open(info());
+    TestBed.inject(Session).expire(true);
+    await shows('Ждёт допуска администратора');
+  });
+
   it('goes to the return url after signing in', async () => {
     await open(info(), '/sign-in?return=%2Fmarks');
     await submit('kdx_good', 200, { id: 'p1', name: 'Анна', admin: false });

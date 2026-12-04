@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { Component } from '@angular/core';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -74,6 +75,52 @@ describe('session', () => {
       await vi.waitFor(() => expect(router.url).toBe('/sign-in?return=%2Fmarks'));
       expect(localStorage.getItem('kodex.key')).toBeNull();
       expect(session.me()).toBeNull();
+    });
+  });
+
+  describe('a person who waits for admission (403 not-admitted)', () => {
+    it('in an open tab: the key is dropped and the visitor goes to sign-in with the return url', async () => {
+      localStorage.setItem('kodex.key', 'kdx_abc');
+      await router.navigateByUrl('/marks');
+      TestBed.inject(HttpClient).get('/api/marks').subscribe({ error: () => {} });
+      http.expectOne('/api/marks').flush({ detail: 'not-admitted' }, { status: 403, statusText: 'Forbidden' });
+      await vi.waitFor(() => expect(router.url).toBe('/sign-in?return=%2Fmarks'));
+      expect(localStorage.getItem('kodex.key')).toBeNull();
+      expect(session.waiting()).toBe(true);
+    });
+
+    it('any other 403 leaves the key alone', async () => {
+      localStorage.setItem('kodex.key', 'kdx_abc');
+      TestBed.inject(HttpClient).get('/api/admin/state').subscribe({ error: () => {} });
+      http.expectOne('/api/admin/state').flush(null, { status: 403, statusText: 'Forbidden' });
+      await tick();
+      expect(localStorage.getItem('kodex.key')).toBe('kdx_abc');
+      expect(session.waiting()).toBe(false);
+    });
+
+    it('on a cold start: load() drops the key too, so anonymous reading is not broken by it', async () => {
+      localStorage.setItem('kodex.key', 'kdx_abc');
+      const loaded = session.load();
+      http.expectOne('/api/info').flush(info({ anonymousRead: true }));
+      await tick();
+      http.expectOne('/api/me').flush({ detail: 'not-admitted' }, { status: 403, statusText: 'Forbidden' });
+      await loaded;
+      expect(localStorage.getItem('kodex.key')).toBeNull();
+      expect(session.me()).toBeNull();
+      expect(session.waiting()).toBe(true);
+    });
+  });
+
+  describe('a revoked key on a cold start', () => {
+    it('keeps the deep link as the return url', async () => {
+      TestBed.inject(Location).go('/documents/1?page=2');
+      localStorage.setItem('kodex.key', 'kdx_revoked');
+      const loaded = session.load();
+      http.expectOne('/api/info').flush(info());
+      await tick();
+      http.expectOne('/api/me').flush(null, { status: 401, statusText: 'Unauthorized' });
+      await loaded;
+      await vi.waitFor(() => expect(router.url).toBe('/sign-in?return=%2Fdocuments%2F1%3Fpage%3D2'));
     });
   });
 
