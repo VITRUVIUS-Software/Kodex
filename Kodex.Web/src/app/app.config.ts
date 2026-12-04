@@ -1,11 +1,12 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { ApplicationConfig, inject, provideAppInitializer, provideBrowserGlobalErrorListeners } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withNavigationErrorHandler } from '@angular/router';
 import { definePreset } from '@primeuix/themes';
 import Aura from '@primeuix/themes/aura';
 import { providePrimeNG } from 'primeng/config';
 import { routes } from './app.routes';
 import { Session, authInterceptor } from './session';
+import { reloadOnStaleChunk } from './stale-chunk';
 
 // The preset of Cavendish: orange primary, square corners.
 const Kodex = definePreset(Aura, {
@@ -42,7 +43,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideHttpClient(withInterceptors([authInterceptor])),
-    provideRouter(routes),
+    provideRouter(routes, withNavigationErrorHandler((e) => reloadOnStaleChunk(e))),
     // The guards need to know who is looking before the first page.
     provideAppInitializer(() => inject(Session).load()),
     // Light only: by default PrimeNG follows the OS into a dark scheme our styles lack.

@@ -332,6 +332,36 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task A_link_to_a_folder_is_not_followed()
+    {
+        // A loop link in a share would make the paths grow until the OS refuses them, so a linked folder is not walked.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the link is made as a Windows junction");
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        var outside = Directory.CreateTempSubdirectory("kodex-linked-");
+        var link = Path.Combine(this.folder.Path, "linked");
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(outside.FullName, "b.pdf"), LibraryFolder.Pdf("Text of a norm behind a link"), TestContext.Current.CancellationToken);
+            using var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{outside.FullName}\"") { CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
+            await mklink.WaitForExitAsync(TestContext.Current.CancellationToken);
+            Assert.SkipUnless(mklink.ExitCode == 0 && Directory.Exists(link), "this machine refuses to make a junction");
+
+            var summary = await this.ScanAsync();
+
+            Assert.Null(summary.Error);
+            Assert.Equal(["a.pdf"], (await this.DocumentsAsync()).Select(d => d.Path));
+        }
+        finally
+        {
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link);
+            }
+            outside.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Deletions_in_listed_folders_are_missing_while_another_folder_is_unlisted()
     {
         foreach (var name in new[] { "gone.pdf", "А/gone.pdf", "А/c.pdf", "Б/kept.pdf", "В/kept.pdf" })

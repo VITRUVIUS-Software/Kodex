@@ -79,6 +79,17 @@ var web = new StaticFileOptions
     },
 };
 app.UseStaticFiles(web);
+// A file that is not there (a chunk of an older build, asked by a tab left open across an upgrade) matches no route and would be refused
+// as "sign in" by the person policy: say "not found". Every /api path has a route, so the API keeps its own answers.
+app.Use(async (context, next) =>
+{
+    if (context.GetEndpoint() is null && HttpMethods.IsGet(context.Request.Method) && context.Request.Path.Value!.Contains('.'))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next(context);
+});
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapHealthChecks("/health").AllowAnonymous();
