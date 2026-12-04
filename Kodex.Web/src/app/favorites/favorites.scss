@@ -1,0 +1,15 @@
+:host { display: block; max-width: 1000px; margin: 0 auto; }
+
+h1 { margin: 0 0 16px; font-size: 21px; line-height: 1.3; font-weight: 600; }
+
+table { width: 100%; border-collapse: collapse; background: var(--kdx-surface); border: 1px solid var(--kdx-line); }
+th { padding: 10px 12px; background: var(--kdx-ground); text-align: left; font-weight: 500; }
+td { padding: 10px 12px; border-top: 1px solid var(--kdx-line-subtle); vertical-align: top; }
+a { color: var(--kdx-ink); text-decoration: none; &:hover { text-decoration: underline; } }
+.mono { width: 220px; font-size: 14px; }
+.end { width: 1px; text-align: right; white-space: nowrap; }
+.gone { color: var(--kdx-muted); background: var(--kdx-ground); small { margin-left: 6px; font-size: 12px; } }
+button { padding: 4px 10px; border: 1px solid var(--kdx-ink); background: var(--kdx-surface); font: inherit; cursor: pointer; }
+
+.none { color: var(--kdx-muted); }
+.bad { color: var(--kdx-overdue); }

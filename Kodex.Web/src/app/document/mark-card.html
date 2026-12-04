@@ -1,0 +1,52 @@
+@let m = mark();
+<article [class.mine]="m.mine">
+  @if (page() === null) {
+    <div class="doc">
+      @if (m.document.status === 'missing') {
+        <span class="gone">
+          <span class="mono">{{ m.document.designation }}</span> {{ m.document.title }} · нет в папке
+        </span>
+      } @else {
+        <a [routerLink]="['/documents', m.documentId]" [queryParams]="{ page: m.page }">
+          <span class="mono">{{ m.document.designation }}</span> {{ m.document.title }}
+        </a>
+      }
+    </div>
+  }
+  <div class="top">
+    <span class="square" aria-hidden="true"></span>
+    @if (page() === null || page() === m.page) {
+      <span class="caps">стр. {{ m.page }}</span>
+    } @else {
+      <a class="caps" [routerLink]="[]" [queryParams]="{ page: m.page }" queryParamsHandling="merge">стр. {{ m.page }}</a>
+    }
+    <span class="vis"><i class="pi {{ visibilities[m.visibility].icon }}"></i>{{ visibilities[m.visibility].label }}</span>
+  </div>
+  @if (m.page === page() && missing()) {
+    <p class="gone">нет на странице</p>
+  }
+  <p class="quote">«{{ m.quote }}»</p>
+  @if (editing()) {
+    <form (submit)="$event.preventDefault(); save()">
+      <textarea rows="3" placeholder="Заметка" aria-label="Заметка" maxlength="4000" [value]="note()" (input)="note.set($any($event.target).value)"></textarea>
+      <kdx-share-picker [(value)]="share" />
+      <div class="actions">
+        <button type="submit" class="primary">Сохранить</button>
+        <button type="button" (click)="editing.set(false)">Отмена</button>
+      </div>
+    </form>
+  } @else if (m.note) {
+    <p class="note">{{ m.note }}</p>
+  }
+  @if (problem()) {
+    <p class="bad" role="alert">{{ problem() }}</p>
+  }
+  <div class="foot">
+    <span>{{ m.mine ? 'Вы' : m.owner.name }} · {{ date(m.createdAt) }}</span>
+    @if (m.mine && !editing()) {
+      <button type="button" class="icon" aria-label="Изменить" (click)="edit()"><i class="pi pi-pencil"></i></button>
+      <button type="button" class="icon" aria-label="Удалить" (click)="remove($event)"><i class="pi pi-trash"></i></button>
+    }
+  </div>
+</article>
+<p-confirmpopup />

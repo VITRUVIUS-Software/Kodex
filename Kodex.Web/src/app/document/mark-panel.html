@@ -24,42 +24,8 @@
 }
 
 @for (m of shown(); track m.id) {
-  <article [class.mine]="m.mine">
-    <div class="top">
-      <span class="square" aria-hidden="true"></span>
-      @if (m.page === page()) {
-        <span class="caps">стр. {{ m.page }}</span>
-      } @else {
-        <a class="caps" [routerLink]="[]" [queryParams]="{ page: m.page }" queryParamsHandling="merge">стр. {{ m.page }}</a>
-      }
-      <span class="vis"><i class="pi {{ visibilities[m.visibility].icon }}"></i>{{ visibilities[m.visibility].label }}</span>
-    </div>
-    @if (m.page === page() && missing().has(m.id)) {
-      <p class="gone">нет на странице</p>
-    }
-    <p class="quote">«{{ m.quote }}»</p>
-    @if (editing() === m.id) {
-      <form (submit)="$event.preventDefault(); save(m)">
-        <textarea rows="3" placeholder="Заметка" aria-label="Заметка" maxlength="4000" [value]="editNote()" (input)="editNote.set($any($event.target).value)"></textarea>
-        <kdx-share-picker [(value)]="editShare" />
-        <div class="actions">
-          <button type="submit" class="primary">Сохранить</button>
-          <button type="button" (click)="editing.set(null)">Отмена</button>
-        </div>
-      </form>
-    } @else if (m.note) {
-      <p class="note">{{ m.note }}</p>
-    }
-    <div class="foot">
-      <span>{{ m.mine ? 'Вы' : m.owner.name }} · {{ date(m.createdAt) }}</span>
-      @if (m.mine && editing() !== m.id) {
-        <button type="button" class="icon" aria-label="Изменить" (click)="edit(m)"><i class="pi pi-pencil"></i></button>
-        <button type="button" class="icon" aria-label="Удалить" (click)="remove(m, $event)"><i class="pi pi-trash"></i></button>
-      }
-    </div>
-  </article>
+  <kdx-mark-card [mark]="m" [page]="page()" [missing]="missing().has(m.id)" (changed)="changed.emit()" />
 } @empty {
   <p class="none">Пометок нет.</p>
 }
 
-<p-confirmpopup />
