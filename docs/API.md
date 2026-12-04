@@ -17,7 +17,7 @@ An expected refusal is `application/problem+json` with the code in `detail`:
 { "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1", "title": "Bad Request", "status": 400, "detail": "query-invalid", "traceId": "…" }
 ```
 
-Clients translate `detail`; `title` is for people reading logs. A body that is not valid JSON or has fields of the wrong type is refused by the framework with `400` and no code.
+Clients translate `detail`; `title` is for people reading logs. The framework refuses some requests before Kodex sees them, with no code: a body that is not valid JSON or has fields of the wrong type (`400`), a `limit` that is not an integer (`400`), a page in `…/pages/{page}` that is not an integer (`404`, no body).
 
 | Code | Status | Where |
 |---|---|---|
@@ -68,7 +68,7 @@ What the sign-in page shows.
 { "name": "Kodex", "version": "1.0.0", "documents": 1240, "anonymousRead": false, "sso": true }
 ```
 
-`documents` counts indexed documents; `sso` says whether VITRUVIUS sign-in is on.
+`version` is the build's informational version (it may carry a `+<commit>` suffix); `documents` counts indexed documents; `sso` says whether VITRUVIUS sign-in is on.
 
 ## Norms
 

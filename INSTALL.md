@@ -27,7 +27,10 @@ Russian version (primary): [INSTALL.ru.md](INSTALL.ru.md).
    KODEX_LIBRARY=/srv/norms
    POSTGRES_PASSWORD=$(openssl rand -hex 24)
    EOF
+   sudo chmod 600 .env
    ```
+
+   The file holds the database password, so only root may read it. A password of your own instead of the generated one: Latin letters and digits only; `;`, `$` and quotes break the settings.
 
    Another port instead of 8080: add the line `KODEX_PORT=8090`.
 
@@ -52,7 +55,12 @@ Russian version (primary): [INSTALL.ru.md](INSTALL.ru.md).
 sudo docker compose run --rm kodex admin add "Ivan Petrov"
 ```
 
-The command prints an access key like `kdx_…`. **It is shown only once**: keep it in a password manager. With this key the administrator signs in to Kodex and adds the other staff. A lost key can be replaced: another administrator issues a new one, or add one more administrator with the same command.
+The command prints an access key like `kdx_…`. **It is shown only once**: keep it in a password manager. With this key the administrator signs in to Kodex and adds the other staff. A lost key can be replaced: another administrator issues a new one (the old one stops working), or add one more administrator with the same command.
+
+```sh
+# the person's id is in the list: curl -H "Authorization: Bearer kdx_ADMIN_KEY" http://localhost:8080/api/admin/people
+curl -X POST -H "Authorization: Bearer kdx_ADMIN_KEY" http://localhost:8080/api/admin/people/PERSON_ID/key
+```
 
 Check the key by reading the library state:
 

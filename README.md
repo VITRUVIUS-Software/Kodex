@@ -10,6 +10,12 @@
 
 Один образ и `compose.yaml`: [INSTALL.ru.md](INSTALL.ru.md) (English: [INSTALL.md](INSTALL.md)).
 
+Собрать образ из исходников и запустить (для разработки; `.env` — как в инструкции):
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+```
+
 ## API
 
 Все запросы, ответы и коды ошибок: [docs/API.md](docs/API.md).
