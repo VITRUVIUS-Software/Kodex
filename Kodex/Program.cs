@@ -1,12 +1,20 @@
 using Kodex;
-using System.Text.Encodings.Web;
 using Kodex.Library;
 using Kodex.Norms;
+using Kodex.People;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Authorization.Policy;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// `admin add …` makes the first administrator on the same host, without a web server.
+if (args.Length > 0 && args[0] == "admin")
+{
+    Environment.ExitCode = await AdminCommand.RunAsync(args[1..], builder.Configuration.GetConnectionString("Kodex"), Console.Out, CancellationToken.None);
+    return;
+}
 
 // Deploys run `migrate` as a separate step before the app starts.
 if (args.Contains("migrate"))
@@ -15,12 +23,28 @@ if (args.Contains("migrate"))
     return;
 }
 
-builder.Services.AddAuthentication(NoSignIn.SchemeName)
-    .AddScheme<AuthenticationSchemeOptions, NoSignIn>(NoSignIn.SchemeName, null);
-// Every endpoint needs a signed-in person unless it says otherwise.
+// One default scheme picks by the token: an access key, a VITRUVIUS token, or nothing (an anonymous reader).
+const string signIn = "Kodex";
+var authority = Identity.AuthorityOf(builder.Configuration);
+var authentication = builder.Services.AddAuthentication(signIn)
+    .AddPolicyScheme(signIn, null, options => options.ForwardDefaultSelector = http =>
+        authority is not null && KeyAuthentication.KeyOf(http.Request) is null && http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            ? JwtBearerDefaults.AuthenticationScheme
+            // Without a key the key scheme answers "no result": anonymous, and its challenge is the 401.
+            : KeyAuthentication.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, KeyAuthentication>(KeyAuthentication.SchemeName, null);
+if (authority is not null)
+{
+    authentication.AddIdentity(authority, builder.Configuration);
+}
+// Every endpoint needs an admitted person unless it says otherwise.
+var person = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim(Person.Claim).RequireClaim(Person.AdmittedClaim).Build();
 builder.Services.AddAuthorizationBuilder()
-    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+    .SetFallbackPolicy(person)
+    .AddPolicy(Person.Policy, person)
+    .AddPolicy(Person.AdminPolicy, policy => policy.Combine(person).RequireClaim(Person.AdminClaim))
     .AddPolicy(Settings.ReaderPolicy, policy => policy.AddRequirements(new ReaderRequirement()));
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, NotAdmittedResultHandler>();
 builder.Services.AddMemoryCache();
 builder.Services.AddHealthChecks();
 builder.Services.AddProblemDetails();
@@ -37,18 +61,9 @@ app.UseAuthorization();
 app.MapHealthChecks("/health").AllowAnonymous();
 app.MapInfo();
 app.MapNorms();
+app.MapPeople();
 
 app.Run();
 
 /// <summary>Lets the tests start the whole service.</summary>
 public partial class Program;
-
-/// <summary>Nobody signs in yet; the scheme only answers a refused request with 401, so a client knows to sign in.</summary>
-// ponytail: placeholder until access keys and VITRUVIUS sign-in become the schemes.
-internal sealed class NoSignIn(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
-    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
-{
-    public const string SchemeName = "None";
-
-    protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(AuthenticateResult.NoResult());
-}

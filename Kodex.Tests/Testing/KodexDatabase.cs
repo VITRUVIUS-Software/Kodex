@@ -1,6 +1,8 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -27,7 +29,10 @@ public sealed class KodexDatabase : IAsyncLifetime
         await this.postgres.DisposeAsync();
     }
 
-    /// <summary>The whole service connected to this database; <paramref name="settings"/> are configuration keys such as <c>Kodex:Library</c>.</summary>
+    /// <summary>
+    /// The whole service connected to this database; <paramref name="settings"/> are configuration keys such as <c>Kodex:Library</c>.
+    /// With <c>Kodex:Identity:Authority</c> set it trusts <see cref="TestTokens"/> instead of a sign-in server.
+    /// </summary>
     public WebApplicationFactory<Program> App(Action<IServiceCollection>? configure = null, Dictionary<string, string?>? settings = null)
     {
         // Not Development: that environment reads the developer's user secrets.
@@ -40,7 +45,20 @@ public sealed class KodexDatabase : IAsyncLifetime
             {
                 host.UseSetting(key, value);
             }
-            host.ConfigureServices(services => configure?.Invoke(services));
+            host.ConfigureServices(services =>
+            {
+                // A fixed key and issuer, no metadata fetch. Without an authority the scheme is not there and this is never read.
+                services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+                {
+                    options.Authority = null;
+                    options.MetadataAddress = null!;
+                    options.RequireHttpsMetadata = false;
+                    options.Configuration = new OpenIdConnectConfiguration { Issuer = TestTokens.Issuer };
+                    options.TokenValidationParameters.ValidIssuer = TestTokens.Issuer;
+                    options.TokenValidationParameters.IssuerSigningKey = TestTokens.Key;
+                });
+                configure?.Invoke(services);
+            });
         });
     }
 
