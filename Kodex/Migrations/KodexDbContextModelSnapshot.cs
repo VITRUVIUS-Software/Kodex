@@ -145,6 +145,93 @@ namespace Kodex.Migrations
                     b.ToTable("pages", "kodex");
                 });
 
+            modelBuilder.Entity("Kodex.Marks.Favorite", b =>
+                {
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
+
+                    b.HasKey("PersonId", "DocumentId")
+                        .HasName("pk_favorites");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_favorites_document_id");
+
+                    b.ToTable("favorites", "kodex");
+                });
+
+            modelBuilder.Entity("Kodex.Marks.Mark", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<int>("Page")
+                        .HasColumnType("integer")
+                        .HasColumnName("page");
+
+                    b.Property<string>("Quote")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("quote");
+
+                    b.PrimitiveCollection<Guid[]>("SharedWith")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("shared_with");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("visibility");
+
+                    b.HasKey("Id")
+                        .HasName("pk_marks");
+
+                    b.HasIndex("OwnerId")
+                        .HasDatabaseName("ix_marks_owner_id");
+
+                    b.HasIndex("DocumentId", "Page")
+                        .HasDatabaseName("ix_marks_document_id_page");
+
+                    b.ToTable("marks", "kodex", t =>
+                        {
+                            t.HasCheckConstraint("ck_marks_shared_with", "visibility = 'people' or cardinality(shared_with) = 0");
+
+                            t.HasCheckConstraint("ck_marks_visibility", "visibility in ('private', 'organization', 'people')");
+                        });
+                });
+
             modelBuilder.Entity("Kodex.People.Person", b =>
                 {
                     b.Property<Guid>("Id")
@@ -260,6 +347,40 @@ namespace Kodex.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_pages_documents_document_id");
+                });
+
+            modelBuilder.Entity("Kodex.Marks.Favorite", b =>
+                {
+                    b.HasOne("Kodex.Library.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_favorites_documents_document_id");
+
+                    b.HasOne("Kodex.People.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_favorites_people_person_id");
+                });
+
+            modelBuilder.Entity("Kodex.Marks.Mark", b =>
+                {
+                    b.HasOne("Kodex.Library.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_marks_documents_document_id");
+
+                    b.HasOne("Kodex.People.Person", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_marks_people_owner_id");
                 });
 #pragma warning restore 612, 618
         }

@@ -1,5 +1,8 @@
 using System.IO.Compression;
+using System.Security.Claims;
 using Kodex.Library;
+using Kodex.Marks;
+using Kodex.People;
 using Kodex.Platform;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
@@ -81,7 +84,7 @@ public static class NormsEndpoints
         }
     }
 
-    private static async Task<IResult> PageAsync(string id, int page, KodexDbContext database, CancellationToken cancellationToken)
+    private static async Task<IResult> PageAsync(string id, int page, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
     {
         var document = await Present(database, id).Select(d => new { d.Id, d.Designation, d.PageCount }).FirstOrDefaultAsync(cancellationToken);
         if (document is null)
@@ -90,9 +93,17 @@ public static class NormsEndpoints
         }
         var text = page < 1 ? null : await database.Set<Page>().Where(p => p.DocumentId == document.Id && p.Number == page)
             .Select(p => p.Text).FirstOrDefaultAsync(cancellationToken);
-        return text is null
-            ? Result.Fail("page-not-found").ToProblem(StatusCodes.Status404NotFound)
-            : Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, text });
+        if (text is null)
+        {
+            return Result.Fail("page-not-found").ToProblem(StatusCodes.Status404NotFound);
+        }
+        // Marks belong to people: an anonymous reader gets the page without the field.
+        if (user.PersonId() is not { } viewer)
+        {
+            return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, text });
+        }
+        var marks = await MarksEndpoints.VisibleAsync(database, viewer, all => all.Where(m => m.DocumentId == document.Id && m.Page == page).OrderBy(m => m.CreatedAt), cancellationToken);
+        return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, text, marks });
     }
 
     private static string FileName(Document document) => Path.GetFileName(document.Entry ?? document.Path);
