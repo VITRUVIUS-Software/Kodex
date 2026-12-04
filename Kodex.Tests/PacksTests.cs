@@ -210,9 +210,9 @@ public sealed class PacksTests
         await ExpectAsync(await world.A.PatchAsJsonAsync($"/api/packs/{Guid.NewGuid()}", new { name = "x" }, Ct), HttpStatusCode.NotFound, "not-found");
     }
 
-    // The same cases for both forms of the rule, as for marks: in memory, and translated to SQL.
+    // The rule as a case table, as for marks, translated to SQL.
     [Fact]
-    public async Task Visibility_rule_for_packs_is_the_same_in_memory_and_in_the_database()
+    public async Task Visibility_rule_for_packs_follows_the_case_table()
     {
         await using var world = await World.StartAsync(this.database, anonymousRead: false);
         var viewer = world.BId;
@@ -240,7 +240,6 @@ public sealed class PacksTests
             var pack = new Pack { Name = "p", OwnerId = owner, Visibility = visibility, SharedWith = sharedWith, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow };
             database.Add(pack);
             await database.SaveChangesAsync(Ct);
-            Assert.True(expected == Visibility.CanSee(who, owner, owner == removedId || owner == waitingId, visibility, sharedWith), $"memory: {who} {owner} {visibility}");
             Assert.True(expected == await database.Set<Pack>().Where(p => p.Id == pack.Id).VisibleTo(database, who).AnyAsync(Ct), $"database: {who} {owner} {visibility}");
         }
     }

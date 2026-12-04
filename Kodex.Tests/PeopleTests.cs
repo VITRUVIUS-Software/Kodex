@@ -110,13 +110,17 @@ public sealed class PeopleTests
     [Fact]
     public async Task Jwt_is_401_when_identity_is_not_configured()
     {
-        await this.SetAsync($"sso_access = '{Settings.SsoAll}'");
+        // Not read as anonymous either: a client signed in with VITRUVIUS must learn this instance does not take it.
+        await this.SetAsync($"sso_access = '{Settings.SsoAll}', anonymous_read = true");
         await using var app = this.database.App();
         var account = Guid.NewGuid().ToString();
         using var client = app.Client(TestTokens.For(account));
 
-        using var response = await client.GetAsync("/api/me", Ct);
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        foreach (var path in new[] { "/api/me", "/api/norms/search?q=x" })
+        {
+            using var response = await client.GetAsync(path, Ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
         Assert.Equal(0, await this.database.QueryAsync<long>($"select count(*) from kodex.people where account_id = '{account}'"));
     }
 
@@ -169,6 +173,13 @@ public sealed class PeopleTests
         Assert.Equal("Руководитель", me["name"]!.GetValue<string>());
         Assert.True(me["admin"]!.GetValue<bool>());
         Assert.Equal(1, await this.database.QueryAsync<long>($"select count(*) from kodex.people where account_id = '{account}'"));
+
+        // A removed person comes back, and the command says so.
+        await this.database.QueryAsync<int>($"update kodex.people set removed = true where account_id = '{account}'; select 0");
+        var output = new StringWriter();
+        Assert.Equal(0, await AdminCommand.RunAsync(["add", "--account", account, "Руководитель"], this.database.ConnectionString, output, Ct));
+        Assert.Contains("restored", output.ToString());
+        await ReadAsync(client, "/api/me", HttpStatusCode.OK);
     }
 
     private Task SetAsync(string assignments) =>

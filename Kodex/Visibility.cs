@@ -15,11 +15,7 @@ public interface IShared
     Id[] SharedWith { get; }
 }
 
-/// <summary>
-/// Who can see a mark or a pack, in one place. The rule has two forms, <see cref="CanSee"/> and
-/// <see cref="VisibleTo"/> (lists are filtered in the database); a change to one is a change to both,
-/// and the same cases test both.
-/// </summary>
+/// <summary>Who can see a mark or a pack, in one place: <see cref="VisibleTo"/>, so lists are filtered in the database.</summary>
 public static class Visibility
 {
     public const string Private = "private";
@@ -33,14 +29,11 @@ public static class Visibility
     /// <summary>Packs only: every admitted person and, while anonymous reading is on, every anonymous reader.</summary>
     public const string Everyone = "everyone";
 
-    // The viewer is a signed-in person (so admitted and not removed: the sign-in refuses everyone else) or null, an anonymous reader.
-    // An owner who is removed or not admitted is hidden: their things are seen by nobody, the owner included.
-    public static bool CanSee(Id? viewer, Id? owner, bool ownerHidden, string visibility, IReadOnlyCollection<Id> sharedWith) =>
-        visibility == Everyone
-        || (viewer is { } me && !ownerHidden && owner is not null
-            && (owner == me || visibility == Organization || (visibility == People && sharedWith.Contains(me))));
-
-    /// <summary><see cref="CanSee"/> as a query; <c>shared_with</c> is a uuid[] checked with <c>= any(...)</c>.</summary>
+    /// <summary>
+    /// The items <paramref name="viewer"/> sees. The viewer is a signed-in person (so admitted and not removed: the sign-in
+    /// refuses everyone else) or null, an anonymous reader. An owner who is removed or not admitted is hidden: their things
+    /// are seen by nobody, the owner included. <c>shared_with</c> is a uuid[] checked with <c>= any(...)</c>.
+    /// </summary>
     public static IQueryable<T> VisibleTo<T>(this IQueryable<T> items, KodexDbContext database, Id? viewer)
         where T : class, IShared
     {
