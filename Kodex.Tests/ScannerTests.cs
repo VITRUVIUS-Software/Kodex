@@ -1,0 +1,192 @@
+using Kodex.Library;
+using Kodex.Tests.Testing;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Kodex.Tests;
+
+// Tests of one class run one after another, and no other class writes documents: each test may empty the index.
+public sealed class ScannerTests : IAsyncLifetime, IDisposable
+{
+    private readonly KodexDatabase database;
+    private readonly LibraryFolder folder = new();
+    private readonly WebApplicationFactory<Program> app;
+
+    public ScannerTests(KodexDatabase database)
+    {
+        this.database = database;
+        this.app = database.App(settings: new() { ["Kodex:Library"] = this.folder.Path });
+    }
+
+    // Every test starts from an empty index: rows of an earlier test would be "missing" in this folder.
+    public async ValueTask InitializeAsync()
+    {
+        await this.database.QueryAsync<int>("delete from kodex.pages; delete from kodex.documents; select 0");
+    }
+
+    public ValueTask DisposeAsync() => this.app.DisposeAsync();
+
+    public void Dispose() => this.folder.Dispose();
+
+    private async Task<ScanSummary> ScanAsync()
+    {
+        await using var scope = this.app.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<LibraryScanner>().RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    private async Task<List<Document>> DocumentsAsync()
+    {
+        await using var scope = this.app.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<KodexDbContext>().Set<Document>().AsNoTracking()
+            .OrderBy(d => d.Path).ThenBy(d => d.Entry).ToListAsync(TestContext.Current.CancellationToken);
+    }
+
+    private Task<long> PagesAsync(Document document) =>
+        this.database.QueryAsync<long>($"select count(*) from kodex.pages where document_id = '{document.Id}'");
+
+    private Task<string> TextAsync(Document document) =>
+        this.database.QueryAsync<string>($"select string_agg(text, ' ' order by number) from kodex.pages where document_id = '{document.Id}'");
+
+    [Fact]
+    public async Task New_pdf_is_indexed_with_its_pages()
+    {
+        this.folder.AddUnlisted(Path.Combine("МЧС", "ГОСТ 1-2000 Огнестойкость.pdf"), LibraryFolder.Pdf("Fire resistance of walls", "Second page about doors"));
+
+        var summary = await this.ScanAsync();
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal(1, summary.Indexed);
+        Assert.Equal("МЧС/ГОСТ 1-2000 Огнестойкость.pdf", document.Path);
+        Assert.Null(document.Entry);
+        Assert.Equal("ГОСТ 1-2000", document.Designation);
+        Assert.Equal("indexed", document.Status);
+        Assert.Equal("pdf", document.Format);
+        Assert.Equal(2, document.PageCount);
+        Assert.Equal(2, await this.PagesAsync(document));
+        Assert.Equal(1L, await this.database.QueryAsync<long>($"select count(*) from kodex.pages where document_id = '{document.Id}' and search @@ to_tsquery('russian', 'doors')"));
+    }
+
+    [Fact]
+    public async Task Edited_file_keeps_its_id_and_gets_new_text()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Old wording of the norm"));
+        await this.ScanAsync();
+        var before = Assert.Single(await this.DocumentsAsync());
+
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Completely new wording after the amendment"));
+        var summary = await this.ScanAsync();
+
+        var after = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal(1, summary.Indexed);
+        Assert.Equal(before.Id, after.Id);
+        Assert.NotEqual(before.Sha256, after.Sha256);
+        Assert.Contains("amendment", await this.TextAsync(after));
+        Assert.DoesNotContain("Old", await this.TextAsync(after));
+    }
+
+    [Fact]
+    public async Task Removed_file_becomes_missing_and_returns_with_the_same_id()
+    {
+        var pdf = LibraryFolder.Pdf("Text that comes and goes");
+        this.folder.AddUnlisted("a.pdf", pdf);
+        // A second file keeps the library non-empty, so the scan is not refused.
+        this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf("Text that stays"));
+        await this.ScanAsync();
+        var before = (await this.DocumentsAsync())[0];
+
+        File.Delete(Path.Combine(this.folder.Path, "a.pdf"));
+        var removed = await this.ScanAsync();
+        var missing = (await this.DocumentsAsync())[0];
+        Assert.Equal(1, removed.Missing);
+        Assert.Equal("missing", missing.Status);
+        Assert.Equal(0, await this.PagesAsync(missing));
+
+        this.folder.AddUnlisted("a.pdf", pdf);
+        await this.ScanAsync();
+        var back = (await this.DocumentsAsync())[0];
+        Assert.Equal("indexed", back.Status);
+        Assert.Equal(before.Id, back.Id);
+        Assert.Equal(1, await this.PagesAsync(back));
+    }
+
+    [Fact]
+    public async Task Unchanged_file_is_not_read_again()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        await this.ScanAsync();
+
+        var summary = await this.ScanAsync();
+
+        Assert.Equal(1, summary.Unchanged);
+        Assert.Equal(0, summary.Indexed);
+    }
+
+    [Fact]
+    public async Task Zip_entries_are_documents()
+    {
+        this.folder.AddUnlisted("pack.zip", LibraryFolder.Zip(("a.pdf", LibraryFolder.Pdf("Text of the first norm")), ("b.docx", LibraryFolder.Docx(["Text of the second norm"]))));
+
+        var summary = await this.ScanAsync();
+
+        var documents = await this.DocumentsAsync();
+        Assert.Equal(2, summary.Indexed);
+        Assert.Equal(["a.pdf", "b.docx"], documents.Select(d => d.Entry));
+        Assert.All(documents, d => Assert.Equal("pack.zip", d.Path));
+        Assert.Equal(["pdf", "docx"], documents.Select(d => d.Format));
+        Assert.All(documents, d => Assert.Equal("indexed", d.Status));
+    }
+
+    [Fact]
+    public async Task Empty_library_changes_nothing()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        await this.ScanAsync();
+
+        File.Delete(Path.Combine(this.folder.Path, "a.pdf"));
+        var summary = await this.ScanAsync();
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal("library-unavailable", summary.Error);
+        Assert.Equal("indexed", document.Status);
+        Assert.Equal(1, await this.PagesAsync(document));
+    }
+
+    [Fact]
+    public async Task Unreadable_file_is_unsupported_and_the_scan_goes_on()
+    {
+        // Only Windows refuses to open a file someone holds with FileShare.None; elsewhere the lock is advisory.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "FileShare.None locks the file only on Windows");
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Readable text of a norm"));
+        this.folder.AddUnlisted("locked.pdf", LibraryFolder.Pdf("Text nobody can read now"));
+
+        ScanSummary summary;
+        await using (new FileStream(Path.Combine(this.folder.Path, "locked.pdf"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            summary = await this.ScanAsync();
+        }
+
+        var documents = await this.DocumentsAsync();
+        Assert.Null(summary.Error);
+        Assert.Equal("indexed", documents[0].Status);
+        Assert.Equal("unsupported", documents[1].Status);
+        Assert.StartsWith("IOException: ", documents[1].Reason);
+
+        // Once the copy is done the file is read on the next scan.
+        await this.ScanAsync();
+        Assert.Equal("indexed", (await this.DocumentsAsync())[1].Status);
+    }
+
+    [Fact]
+    public async Task Sidecars_and_the_catalogue_are_not_documents()
+    {
+        this.folder.AddUnlisted(Path.Combine("МЧС", "ГОСТ 1.pdf"), LibraryFolder.Pdf("Some text of a building norm"));
+        this.folder.AddUnlisted(Path.Combine("МЧС", "ГОСТ 1.pdf.json"), """{"title":"Заголовок"}"""u8.ToArray());
+        this.folder.Seal();
+
+        await this.ScanAsync();
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal("Заголовок", document.Title);
+    }
+}

@@ -1,4 +1,5 @@
 using Kodex;
+using Kodex.Library;
 using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,6 +17,10 @@ builder.Services.AddAuthorizationBuilder()
 builder.Services.AddHealthChecks();
 builder.Services.AddProblemDetails();
 builder.Services.AddKodexDatabase(builder.Configuration.GetConnectionString("Kodex"));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<ScanState>();
+builder.Services.AddScoped<LibraryScanner>();
+builder.Services.AddHostedService<ScanLoop>();
 
 var app = builder.Build();
 

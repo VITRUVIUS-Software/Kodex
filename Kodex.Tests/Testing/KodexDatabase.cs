@@ -34,6 +34,8 @@ public sealed class KodexDatabase : IAsyncLifetime
         return new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment("Testing").UseSetting("ConnectionStrings:Kodex", this.ConnectionString);
+            // No timed scans: a test scans when it means to, and a background one would hold the scan state.
+            host.UseSetting("Kodex:ScanMinutes", "0");
             foreach (var (key, value) in settings ?? [])
             {
                 host.UseSetting(key, value);
