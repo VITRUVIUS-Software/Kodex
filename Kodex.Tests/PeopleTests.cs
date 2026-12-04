@@ -108,6 +108,19 @@ public sealed class PeopleTests
     }
 
     [Fact]
+    public async Task Jwt_is_401_when_identity_is_not_configured()
+    {
+        await this.SetAsync($"sso_access = '{Settings.SsoAll}'");
+        await using var app = this.database.App();
+        var account = Guid.NewGuid().ToString();
+        using var client = app.Client(TestTokens.For(account));
+
+        using var response = await client.GetAsync("/api/me", Ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(0, await this.database.QueryAsync<long>($"select count(*) from kodex.people where account_id = '{account}'"));
+    }
+
+    [Fact]
     public async Task Sso_all_mode_admits_at_once()
     {
         await this.SetAsync($"sso_access = '{Settings.SsoAll}'");
