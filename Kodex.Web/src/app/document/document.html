@@ -28,7 +28,7 @@
           <button type="button" aria-haspopup="true" (click)="packMenuPopup.toggle($event)"><i class="pi pi-box"></i>В пак</button>
           <p-menu #packMenuPopup [model]="packMenu()" [popup]="true" appendTo="body" />
         }
-        <button type="button" aria-label="Скачать оригинал" (click)="download()"><i class="pi pi-download"></i></button>
+        <button type="button" aria-label="Скачать оригинал" (click)="download()"><i class="pi pi-download"></i>Скачать</button>
       </div>
       @if (holding().length) {
         <h2 class="caps">В паках</h2>
@@ -58,7 +58,12 @@
             <input #findBox type="search" aria-label="Найти в документе" placeholder="Найти в документе" maxlength="200" [value]="find()" />
           </form>
         }
-        <button type="button" class="link" (click)="download()">Открыть оригинал</button>
+        @if (viewable() && d.status !== 'scan') {
+          <div class="views" role="group" aria-label="Вид документа">
+            <button type="button" [attr.aria-pressed]="!original()" (click)="show('text')">Текст</button>
+            <button type="button" [attr.aria-pressed]="original()" (click)="show('original')">Оригинал</button>
+          </div>
+        }
       </div>
 
       @if (found(); as hits) {
@@ -72,6 +77,17 @@
         </div>
       }
 
+      @if (original()) {
+        @for (f of frames(); track f.n) {
+          <iframe class="original" title="Оригинал документа" [src]="f.src"></iframe>
+        } @empty {
+          @if (fileProblem()) {
+            <p class="bad" role="alert">{{ fileProblem() }}</p>
+          } @else {
+            <p class="loading" role="status">Загружается оригинал…</p>
+          }
+        }
+      } @else {
       <div class="scroll">
       <div class="sheet">
         <div class="sheet-head mono"><span>{{ d.designation }}</span><span>{{ d.status === 'indexed' ? n() : '' }}</span></div>
@@ -82,7 +98,7 @@
             } @else {
               <p><b>Файл не прочитан.</b> {{ d.reason }}</p>
             }
-            <button type="button" (click)="download()">Открыть оригинал</button>
+            <button type="button" (click)="download()">Скачать оригинал</button>
           </div>
         } @else if (pageProblem()) {
           <p class="bad">{{ pageProblem() }}</p>
@@ -103,6 +119,7 @@
         }
       </div>
       </div>
+      }
     }
   </section>
 
