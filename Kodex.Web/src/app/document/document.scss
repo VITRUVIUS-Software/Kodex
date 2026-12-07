@@ -27,9 +27,11 @@ button:disabled { opacity: 0.4; cursor: default; }
   display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
   .arrow { padding: 6px 8px; border-color: transparent; background: none; }
   .number { width: 56px; padding: 5px 6px; border: 1px solid var(--kdx-line); font: 14px var(--kdx-mono); text-align: center; }
-  .of { color: var(--kdx-muted); font-size: 13px; }
-  .link { margin-left: auto; border: 0; background: none; text-decoration: underline; }
+  .of { white-space: nowrap; color: var(--kdx-muted); font-size: 13px; }
 }
+.views { display: inline-flex; margin-left: auto; border: 1px solid var(--kdx-line); button { border: 0; } [aria-pressed='true'] { background: var(--kdx-ink); color: var(--kdx-surface); } }
+.original { flex: 1 1 auto; min-height: 0; width: 100%; border: 1px solid var(--kdx-line); }
+.loading { color: var(--kdx-muted); }
 .find {
   display: flex; align-items: center; gap: 6px; flex: 0 1 260px; margin-left: 12px; padding: 0 8px; border: 1px solid var(--kdx-line); background: var(--kdx-surface);
   input { flex: 1; min-width: 0; padding: 6px 0; border: 0; outline: 0; font: inherit; font-size: 14px; }

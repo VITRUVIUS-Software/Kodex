@@ -36,6 +36,7 @@ interface State {
   packs: Pack[];
   favorites: Favorite[];
   hits: Hit[];
+  fileGone?: boolean;
 }
 
 describe('Document page', () => {
@@ -84,7 +85,11 @@ describe('Document page', () => {
     else if (url === '/api/packs') r.flush(state.packs);
     else if (url === '/api/favorites') r.flush(state.favorites);
     else if (url === '/api/norms/search') r.flush(state.hits);
-    else if (url === '/api/people') r.flush([{ id: 'p2', name: 'Ержанов Т.' }]);
+    else if (url.endsWith('/file')) {
+      if (state.fileGone) r.flush(Object.assign(new Blob(), { text: async () => '{"detail":"file-missing"}' }), { // jsdom's Blob has no text()
+        status: 404, statusText: '' });
+      else r.flush(new Blob(['%PDF'], { type: 'text/html' }));
+    } else if (url === '/api/people') r.flush([{ id: 'p2', name: 'Ержанов Т.' }]);
     else throw new Error('unexpected ' + url);
   }
 
@@ -210,13 +215,13 @@ describe('Document page', () => {
       expect(url()).toBe('/documents/d1');
     });
 
-    it('shows a scan with its status and the download button instead of the text', async () => {
-      state.doc = doc({ status: 'scan', pageCount: 0, reason: null });
+    it('shows a scan that is no PDF with its status and the download button instead of the text', async () => {
+      state.doc = doc({ format: 'unknown', status: 'scan', pageCount: 0, reason: null });
       await open('/documents/d1');
       expect(asked.some((a) => a.includes('/pages/'))).toBe(false);
       expect(page.querySelector('.text')).toBeNull();
       expect(page.querySelector('.status')?.textContent).toContain('Скан');
-      expect(button('Открыть оригинал', page.querySelector('.status')!)).toBeTruthy();
+      expect(button('Скачать оригинал', page.querySelector('.status')!)).toBeTruthy();
     });
 
     it('shows why an unsupported file could not be read', async () => {
@@ -257,6 +262,69 @@ describe('Document page', () => {
       await settle();
       expect(url()).toBe('/documents/d1?page=3&q=%D0%B1%D0%B5%D1%82%D0%BE%D0%BD');
       expect(text()).toContain('В документе не нашлось');
+    });
+  });
+
+  describe('the original', () => {
+    let made: Blob[];
+    const frame = () => page.querySelector('iframe');
+    const files = () => asked.filter((a) => a.endsWith('/file')).length;
+
+    beforeEach(() => {
+      made = [];
+      URL.createObjectURL = vi.fn((b: Blob) => `blob:f${made.push(b)}`) as never;
+      URL.revokeObjectURL = vi.fn();
+    });
+
+    it('opens the PDF at the page, follows page turns, and loads the file once', async () => {
+      await open('/documents/d1?page=83');
+      expect(files()).toBe(0);
+      await click(button('Оригинал'));
+      expect(url()).toBe('/documents/d1?page=83&view=original');
+      expect(frame()!.getAttribute('src')).toContain('blob:f1#page=83&');
+      expect(made[0].type).toBe('application/pdf');
+      expect(body()).toBeNull();
+      await click(button('Следующая страница'));
+      expect(frame()!.getAttribute('src')).toContain('blob:f1#page=84&');
+      await click(button('Текст'));
+      expect(frame()).toBeNull();
+      expect(body().textContent).toBe(TEXT);
+      await click(button('Оригинал'));
+      expect(frame()).toBeTruthy();
+      expect(files()).toBe(1);
+    });
+
+    it('shows a scanned PDF at once, with nothing to switch', async () => {
+      state.doc = doc({ status: 'scan', pageCount: 0 });
+      await open('/documents/d1');
+      expect(frame()!.getAttribute('src')).toContain('blob:f1#page=1&');
+      expect(button('Оригинал')).toBeUndefined();
+    });
+
+    it('lets go of the file with its document', async () => {
+      await open('/documents/d1?view=original');
+      await harness.navigateByUrl('/documents/d2');
+      await settle();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:f1');
+      expect(frame()).toBeNull();
+      expect(files()).toBe(1);
+    });
+
+    it('says when the file does not open, and tries again when asked again', async () => {
+      state.fileGone = true;
+      await open('/documents/d1?view=original');
+      expect(text()).toContain('Файл сейчас не открывается');
+      state.fileGone = false;
+      await click(button('Текст'));
+      await click(button('Оригинал'));
+      expect(frame()).toBeTruthy();
+    });
+
+    it('is not offered for other formats', async () => {
+      state.doc = doc({ format: 'docx' });
+      await open('/documents/d1?view=original');
+      expect(button('Оригинал')).toBeUndefined();
+      expect(body().textContent).toBe(TEXT);
     });
   });
 

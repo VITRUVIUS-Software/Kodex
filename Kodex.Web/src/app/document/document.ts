@@ -1,9 +1,10 @@
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { DomSanitizer } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MenuItem } from 'primeng/api';
 import { Menu } from 'primeng/menu';
-import { Observable, Subject, catchError, combineLatest, distinctUntilChanged, filter, map, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
+import { EMPTY, Observable, Subject, catchError, combineLatest, distinctUntilChanged, exhaustMap, filter, map, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
 import { Api, Hit, Mark, NormDocument, Pack, Page } from '../api';
 import { copyText } from '../clipboard';
 import { errorText } from '../errors';
@@ -30,6 +31,7 @@ const formats: Record<NormDocument['format'], string> = {
 export class DocumentPage {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
+  private readonly sanitizer = inject(DomSanitizer);
   protected readonly session = inject(Session);
 
   protected readonly back = this.router.parseUrl(sessionStorage.getItem(LAST_SEARCH) ?? '/search');
@@ -54,6 +56,20 @@ export class DocumentPage {
   /** The quote of a new mark with a note, being written in the panel. */
   protected readonly draft = signal<string | null>(null);
   protected readonly QUOTE_MAX = QUOTE_MAX;
+
+  private readonly view = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((p) => p.get('view'))));
+  /** The browser can show the file itself: a PDF, and the browser has a viewer (phones often have none). */
+  protected readonly viewable = computed(() => this.doc()?.format === 'pdf' && navigator.pdfViewerEnabled !== false);
+  /** The file is on screen, not its text. A scan has no text, so it is always the file. */
+  protected readonly original = computed(() => this.viewable() && (this.view() === 'original' || this.doc()?.status === 'scan'));
+  /** The blob URL of the file; kept until the next document, so going between text and original loads it once. */
+  private readonly file = signal<string | null>(null);
+  protected readonly fileProblem = signal('');
+  /** Opened without the viewer's thumbnails, to the width of the column. One frame per page: a new frame opens at its page and, unlike a changed `src`, leaves the browser's history alone. */
+  protected readonly frames = computed(() => {
+    const file = this.file();
+    return file ? [{ n: this.n(), src: this.sanitizer.bypassSecurityTrustResourceUrl(`${file}#page=${this.n()}&navpanes=0&pagemode=none&view=FitH`) }] : [];
+  });
 
   private readonly textBox = viewChild<ElementRef<HTMLElement>>('text');
   private readonly reload = new Subject<void>();
@@ -122,6 +138,32 @@ export class DocumentPage {
       shareReplay({ bufferSize: 1, refCount: true }),
     );
     loaded$.pipe(takeUntilDestroyed()).subscribe(({ d }) => this.doc.set(d));
+
+    const shown$ = toObservable(computed(() => (this.original() ? this.doc()!.id : null)));
+    loaded$
+      .pipe(
+        tap(() => this.dropFile()),
+        // Asked for once the original is opened; opening it again after a failure tries again.
+        switchMap(({ id }) =>
+          shown$.pipe(
+            filter((shown) => shown === id && !this.file()),
+            tap(() => this.fileProblem.set('')),
+            exhaustMap(() =>
+              this.api.file(id).pipe(
+                catchError((e) => {
+                  this.fileProblem.set(errorText(e));
+                  return EMPTY;
+                }),
+              ),
+            ),
+          ),
+        ),
+        takeUntilDestroyed(),
+      )
+      // Always as a PDF: a blob of this origin shown as HTML could run scripts with the reader's key.
+      .subscribe((blob) => this.file.set(URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))));
+    inject(DestroyRef).onDestroy(() => this.dropFile());
+
     // The query of a new address arrives before its id: until its document is loaded, the one held is the previous document's.
     const current = (id: string) => id === route.snapshot.paramMap.get('id');
 
@@ -196,6 +238,11 @@ export class DocumentPage {
     void this.router.navigate([], { queryParams: { page: n }, queryParamsHandling: 'merge' });
   }
 
+  protected show(view: 'text' | 'original'): void {
+    this.unselect();
+    void this.router.navigate([], { queryParams: { view: view === 'original' ? view : null }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
   protected search(q: string): void {
     void this.router.navigate([], { queryParams: { q: q.trim() || null }, queryParamsHandling: 'merge' });
   }
@@ -266,6 +313,13 @@ export class DocumentPage {
   private say(notice: string): void {
     this.problem.set('');
     this.notice.set(notice);
+  }
+
+  private dropFile(): void {
+    const file = this.file();
+    if (file) URL.revokeObjectURL(file);
+    this.file.set(null);
+    this.fileProblem.set('');
   }
 
   private unselect(): void {

@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { catchError, firstValueFrom, from, switchMap, throwError } from 'rxjs';
 
 // Shapes of docs/API.md, one interface per object. That file is the contract.
 
@@ -162,6 +162,10 @@ export class Api {
   document(id: string) { return this.http.get<NormDocument>(`/api/norms/documents/${u(id)}`); }
   page(id: string, page: number) { return this.http.get<Page>(`/api/norms/documents/${u(id)}/pages/${page}`); }
   /** The file needs the key in a header, so it is fetched and saved, not linked. */
+  file(id: string) {
+    return this.http.get(`/api/norms/documents/${u(id)}/file`, { responseType: 'blob' })
+      .pipe(catchError((e) => from(readable(e)).pipe(switchMap((r) => throwError(() => r)))));
+  }
   downloadFile(id: string) { return this.save(`/api/norms/documents/${u(id)}/file`, 'document'); }
 
   // Marks and favourites
