@@ -39,6 +39,9 @@
       <span>Обход: раз в {{ s.scanMinutes }} мин</span>
       <span>Папка: /library, только чтение</span>
     </p>
+    @if (s.scan.last?.error === 'library-unavailable') {
+      <p class="unlisted" role="status">Проверьте, что диск с документами подключён и у Kodex есть права на чтение. Если с этим всё в порядке, мешает имя файла длиннее 255 байт (около 127 русских букв) в самой папке /library — переименуйте файл.</p>
+    }
     @if (s.scan.last?.unlisted?.length) {
       <p class="unlisted" role="status">Не удалось прочитать список файлов в папках: <span class="mono">{{ unlistedPaths(s.scan.last!.unlisted) }}</span>. Обычно мешает имя файла длиннее 255 байт — переименуйте файл.</p>
     }
