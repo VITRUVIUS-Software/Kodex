@@ -142,7 +142,7 @@ public sealed partial class SourceMetadata
                     return found;
                 }
             }
-            catch (JsonException)
+            catch (Exception e) when (e is JsonException or InvalidOperationException)
             {
                 // A damaged sidecar is no reason to lose the file: the name is the fallback.
             }
@@ -161,8 +161,9 @@ public sealed partial class SourceMetadata
     [GeneratedRegex(@"^\d+\s+([A-Z]\d{6,}\s+)?")]
     private static partial Regex LeadingNumber();
 
+    // Without NUL, which JSON may carry and PostgreSQL text may not.
     private static string? Text(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()!.Replace("\0", "") : null;
 
     private static string? Filled(JsonElement element, string name) => Text(element, name) is { } text && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
 

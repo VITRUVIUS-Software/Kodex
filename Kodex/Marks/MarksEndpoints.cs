@@ -8,8 +8,6 @@ namespace Kodex.Marks;
 
 public static class MarksEndpoints
 {
-    private const int ListLimit = 200;
-
     public static void MapMarks(this WebApplication app)
     {
         var api = app.MapGroup("/api").RequireAuthorization(Person.Policy);
@@ -60,7 +58,8 @@ public static class MarksEndpoints
     {
         if (document is null)
         {
-            return Results.Json(await VisibleAsync(database, user.PersonId()!.Value, marks => marks.OrderByDescending(m => m.CreatedAt).Take(ListLimit), cancellationToken));
+            // ponytail: all of them, so «Мои» and «Поделились со мной» are counted right; pages by tab once a person sees many thousands.
+            return Results.Json(await VisibleAsync(database, user.PersonId()!.Value, marks => marks.OrderByDescending(m => m.CreatedAt), cancellationToken));
         }
         // An id that is no id names no document: nothing is marked there.
         return Id.TryParse(document, out var documentId)
