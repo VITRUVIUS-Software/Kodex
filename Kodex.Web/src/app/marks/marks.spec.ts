@@ -124,6 +124,17 @@ describe('Marks page', () => {
     expect(button('Удалить', cards()[0])).toBeUndefined();
   });
 
+  it('shows a hundred at a time and counts them all', async () => {
+    marks = Array.from({ length: 250 }, (_, i) => mark('x' + i));
+    await open();
+    expect(tab('Мои').textContent).toContain('250');
+    expect(cards().length).toBe(100);
+    await click(button('Показать ещё (осталось 150)'));
+    await click(button('Показать ещё (осталось 50)'));
+    expect(cards().length).toBe(250);
+    expect(page.textContent).not.toContain('Показать ещё');
+  });
+
   it('says so when there are none', async () => {
     marks = [];
     await open();

@@ -11,11 +11,8 @@ const info: Info = { name: 'Нормы ТОО «Север-Проект»', vers
 
 const NOW = new Date(2026, 11, 4, 12, 0);
 
-/** A moment on a day counted from today, so «вчера» stays yesterday whenever the tests run. */
-const at = (days: number, h: number, m: number) => {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, h, m).toISOString();
-};
+/** A moment on a day counted from NOW, not from the real date: `sample` is made before the clock is faked. */
+const at = (days: number, h: number, m: number) => new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() + days, h, m).toISOString();
 
 const idle = (): AdminState => ({
   scan: {
@@ -149,6 +146,7 @@ describe('State page', () => {
         configure();
         await open();
         expect(text()).toContain(`Прошлый обход: вчера 18:10, ${words}`);
+        expect(text().includes('имя файла длиннее 255 байт')).toBe(code === 'library-unavailable');
       }
     });
 

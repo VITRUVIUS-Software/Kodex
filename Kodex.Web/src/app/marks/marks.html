@@ -1,7 +1,7 @@
 <h1>Пометки</h1>
 <div class="tabs" role="tablist">
-  <button type="button" role="tab" [attr.aria-selected]="tab() === 'mine'" (click)="tab.set('mine')">Мои <span class="n">{{ mine().length }}</span></button>
-  <button type="button" role="tab" [attr.aria-selected]="tab() === 'shared'" (click)="tab.set('shared')">Поделились со мной <span class="n">{{ shared().length }}</span></button>
+  <button type="button" role="tab" [attr.aria-selected]="tab() === 'mine'" (click)="open('mine')">Мои <span class="n">{{ mine().length }}</span></button>
+  <button type="button" role="tab" [attr.aria-selected]="tab() === 'shared'" (click)="open('shared')">Поделились со мной <span class="n">{{ shared().length }}</span></button>
 </div>
 
 @if (problem()) {
@@ -12,4 +12,7 @@
   <kdx-mark-card [mark]="m" (changed)="load()" />
 } @empty {
   <p class="none">Пометок нет.</p>
+}
+@if (left()) {
+  <button type="button" class="btn" (click)="more()">Показать ещё (осталось {{ left() }})</button>
 }
