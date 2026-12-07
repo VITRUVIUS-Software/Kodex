@@ -468,6 +468,37 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Metadata_the_database_or_json_cannot_hold_does_not_stop_the_scan()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        this.folder.AddUnlisted("a.pdf.json", """{"title":"Огнестойкость\u0000 стен"}"""u8.ToArray());
+        this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf("Some text of another building norm"));
+        this.folder.AddUnlisted("b.pdf.json", """{"title":"\ud800"}"""u8.ToArray());
+
+        var summary = await this.ScanAsync();
+
+        Assert.Null(summary.Error);
+        Assert.Equal(["Огнестойкость стен", "b"], (await this.DocumentsAsync()).Select(d => d.Title));
+    }
+
+    [Fact]
+    public async Task A_row_the_database_refuses_is_skipped_and_the_scan_goes_on()
+    {
+        this.folder.AddUnlisted("a.zip", LibraryFolder.Zip(
+            ("bad\0.pdf", LibraryFolder.Pdf("Text of a norm under a bad name")),
+            ("bad\0.pdf", LibraryFolder.Pdf("Text of a norm under the same bad name")),
+            ("good.pdf", LibraryFolder.Pdf("Text of a norm under a good name"))));
+        this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+
+        var summary = await this.ScanAsync();
+
+        Assert.Null(summary.Error);
+        Assert.Equal(2, summary.Indexed);
+        Assert.Equal(2, summary.Unsupported);
+        Assert.Equal([("a.zip", "good.pdf"), ("b.pdf", null)], (await this.DocumentsAsync()).Select(d => (d.Path, d.Entry)));
+    }
+
+    [Fact]
     public async Task An_archive_that_cannot_be_opened_keeps_its_entries()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "FileShare.None locks the file only on Windows");

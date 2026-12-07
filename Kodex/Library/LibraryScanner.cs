@@ -357,7 +357,18 @@ public sealed class LibraryScanner
             // The text is too much for one search vector: keep the file, drop the text.
             extraction = Extraction.Refused(Extraction.Unsupported, "the text is too large for the search index");
             Apply(document, extraction);
-            await this.WriteAsync(document, [], cancellationToken);
+            try
+            {
+                await this.WriteAsync(document, [], cancellationToken);
+            }
+            catch (Exception again) when (RowRefused(again))
+            {
+                this.Skip(document, again);
+            }
+        }
+        catch (Exception e) when (RowRefused(e))
+        {
+            this.Skip(document, e);
         }
         switch (document.Status)
         {
@@ -371,6 +382,25 @@ public sealed class LibraryScanner
                 this.unsupported++;
                 break;
         }
+    }
+
+    // The database took the request but not the values: a NUL in a name inside an archive, a path too long for the index.
+    // A lost connection is not this: it still ends the scan.
+    private static bool RowRefused(Exception e) =>
+        (e as PostgresException ?? e.InnerException as PostgresException) is { } refusal
+        && (refusal.SqlState == PostgresErrorCodes.ProgramLimitExceeded || refusal.SqlState.StartsWith("22", StringComparison.Ordinal));
+
+    // One row the database refuses never stops the scan; a row it already has stays there as it was.
+    private void Skip(Document document, Exception e)
+    {
+        this.logger.LogWarning(e, "The database refused \"{Path}\" (entry \"{Entry}\"); it is skipped", document.Path, document.Entry);
+        document.Status = Extraction.Unsupported;
+        if (this.database.Entry(document).State == EntityState.Added)
+        {
+            this.rows.Remove((document.Path, document.Entry));
+        }
+        // Left pending, it would fail every save after it.
+        this.database.ChangeTracker.Clear();
     }
 
     private static void Apply(Document document, Extraction extraction)

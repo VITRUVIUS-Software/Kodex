@@ -211,7 +211,7 @@ The marks of a person who is removed or not admitted are seen by nobody.
 
 ### `GET /api/marks?document=` — person
 
-Without `document`: the caller's visible marks, newest first, at most 200. With `document`: all visible marks of that document by page, then time.
+Without `document`: all the caller's visible marks, newest first. With `document`: all visible marks of that document by page, then time.
 
 ### `POST /api/marks` — person
 
