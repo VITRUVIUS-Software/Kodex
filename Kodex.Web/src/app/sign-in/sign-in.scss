@@ -31,6 +31,12 @@ button {
   &:disabled { opacity: 0.6; cursor: default; }
 }
 
+.vitruvius {
+  display: flex; align-items: center; justify-content: center; height: 44px; background: var(--kdx-ink); color: var(--kdx-surface); font: 500 14px var(--kdx-sans); text-decoration: none;
+  &:hover { opacity: 0.88; }
+}
+.or { margin: 20px 0 16px; font-size: 12px; color: var(--kdx-muted); text-align: center; }
+
 .anon {
   margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--kdx-line-subtle); font-size: 13px; color: var(--kdx-muted);
   p { margin: 0 0 8px; }

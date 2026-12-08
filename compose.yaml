@@ -33,6 +33,9 @@ services:
       ConnectionStrings__Kodex: Host=db;Database=kodex;Username=kodex;Password=${POSTGRES_PASSWORD}
       # Empty = sign-in with access keys only, and Kodex connects nowhere.
       Kodex__Identity__Authority: ${KODEX_IDENTITY_AUTHORITY:-}
+      # This instance's name at the sign-in server, and the address people open Kodex at: both for «Войти через VITRUVIUS» in the browser.
+      Kodex__Identity__ClientId: ${KODEX_IDENTITY_CLIENT_ID:-}
+      Kodex__PublicUrl: ${KODEX_PUBLIC_URL:-}
     ports:
       - "${KODEX_PORT:-8080}:8080"
     # The organization's documents, read-only: Kodex never changes them.

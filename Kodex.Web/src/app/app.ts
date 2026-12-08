@@ -62,7 +62,10 @@ export class App {
   }
 
   private signOut(): void {
+    const vitruvius = this.session.byVitruvius();
     this.session.signOut();
-    void this.router.navigateByUrl('/sign-in');
+    // The service ends the cookie and the VITRUVIUS session, then comes back to the sign-in page.
+    if (vitruvius) location.href = '/api/sign-out';
+    else void this.router.navigateByUrl('/sign-in');
   }
 }

@@ -61,9 +61,9 @@ public sealed class ReaderRequirement : AuthorizationHandler<ReaderRequirement>,
             }
             return;
         }
-        // A wrong or revoked key is not anonymous: the client must learn it (401), or a revoked tab would read on unnoticed.
+        // A wrong or revoked key, or a cookie that ended, is not anonymous: the client must learn it (401), or a revoked tab would read on unnoticed.
         // The result is the one the authentication middleware already got; handlers keep it for the request.
-        if ((await http.AuthenticateAsync()).Failure is not null)
+        if ((await http.AuthenticateAsync()).Failure is not null || WebSignIn.Uses(http.Request))
         {
             return;
         }

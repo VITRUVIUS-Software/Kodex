@@ -7,7 +7,7 @@ import { firstValueFrom, map, of, switchMap } from 'rxjs';
 export type Visibility = 'private' | 'organization' | 'people' | 'everyone';
 export type DocumentStatus = 'indexed' | 'scan' | 'unsupported' | 'missing';
 
-export interface Info { name: string; version: string; documents: number; anonymousRead: boolean; sso: boolean }
+export interface Info { name: string; version: string; documents: number; anonymousRead: boolean; sso: boolean; webSignIn: boolean }
 export interface Me { id: string; name: string; admin: boolean }
 export interface PersonRef { id: string; name: string }
 
@@ -158,6 +158,8 @@ export class Api {
   // Service and people
   info() { return this.http.get<Info>('/api/info'); }
   /** With `key` the request signs in as that key instead of the stored one (the sign-in page). */
+  /** Drops the cookie of the VITRUVIUS sign-in. */
+  dropCookie() { return this.http.post('/api/sign-out', null); }
   me(key?: string) {
     return this.http.get<Me>('/api/me', key ? { headers: { Authorization: `Bearer ${key}` } } : {});
   }

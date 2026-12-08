@@ -8,7 +8,7 @@ import { Session, authInterceptor } from '../session';
 import { DocumentPage } from './document';
 import { PDFJS } from './pdf-view';
 
-const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: true, sso: false };
+const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: true, sso: false, webSignIn: false };
 const me: Me = { id: 'p1', name: 'Асанов Серик', admin: false };
 
 const TEXT = '6.1 Изгиб < 2 & 3\n  напряжения в сжатом бетоне\nвторой абзац';

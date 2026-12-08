@@ -7,6 +7,7 @@ using Kodex.Packs;
 using Kodex.People;
 using Kodex.Platform;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
@@ -27,19 +28,26 @@ if (args.Contains("migrate"))
     return;
 }
 
-// One default scheme picks by the token: an access key, a VITRUVIUS token, or nothing (an anonymous reader).
+// One default scheme picks by the request: an access key, a VITRUVIUS token, the browser's cookie, or nothing (an anonymous reader).
 const string signIn = "Kodex";
 var authority = Identity.AuthorityOf(builder.Configuration);
+var webClient = WebSignIn.ClientOf(builder.Configuration);
 var authentication = builder.Services.AddAuthentication(signIn)
     .AddPolicyScheme(signIn, null, options => options.ForwardDefaultSelector = http =>
         authority is not null && KeyAuthentication.KeyOf(http.Request) is null && http.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
             ? JwtBearerDefaults.AuthenticationScheme
+            : webClient is not null && WebSignIn.Uses(http.Request)
+            ? CookieAuthenticationDefaults.AuthenticationScheme
             // Without a key the key scheme answers "no result": anonymous, and its challenge is the 401.
             : KeyAuthentication.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, KeyAuthentication>(KeyAuthentication.SchemeName, null);
 if (authority is not null)
 {
     authentication.AddIdentity(authority, builder.Configuration);
+    if (webClient is not null)
+    {
+        authentication.AddWebSignIn(authority, webClient, builder.Configuration);
+    }
 }
 // Every endpoint needs an admitted person unless it says otherwise.
 var person = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim(Person.Claim).RequireClaim(Person.AdmittedClaim).Build();
@@ -98,6 +106,10 @@ app.MapHealthChecks("/health").AllowAnonymous();
 app.MapInfo();
 app.MapNorms();
 app.MapPeople();
+if (webClient is not null)
+{
+    app.MapWebSignIn();
+}
 app.MapMarks();
 app.MapPacks();
 app.MapAdmin();

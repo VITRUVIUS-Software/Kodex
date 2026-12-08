@@ -105,10 +105,9 @@ export class PdfView {
       const { lib, viewer } = await this.load();
       if (turn !== this.turn) return;
       this.viewer ??= this.build(viewer, container);
-      const key = this.session.key();
       const task = lib.getDocument({
         url: `/api/norms/documents/${encodeURIComponent(id)}/file`,
-        httpHeaders: key ? { Authorization: `Bearer ${key}` } : {},
+        httpHeaders: this.session.headers(),
         // Only the parts of the file the open pages need: a norm can be hundreds of megabytes on a slow share.
         disableAutoFetch: true,
         disableStream: true,

@@ -21,7 +21,7 @@
         <div class="foot">
           <a routerLink="/search" class="back">← В читалку</a>
           <b>{{ session.me()?.name }}</b>
-          <span>администратор · вход по ключу</span>
+          <span>администратор · вход {{ session.byVitruvius() ? 'через VITRUVIUS' : 'по ключу' }}</span>
         </div>
       </aside>
       <main><router-outlet /></main>

@@ -7,7 +7,7 @@ import { AdminPerson, Info, Me, Settings } from '../api';
 import { Session, authInterceptor } from '../session';
 import { People } from './people';
 
-const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: true };
+const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: true, webSignIn: false };
 const me: Me = { id: 'a1', name: 'Нурланов Е.', admin: true };
 
 const person = (id: string, name: string, change: Partial<AdminPerson> = {}): AdminPerson => ({

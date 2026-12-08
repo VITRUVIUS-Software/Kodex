@@ -7,7 +7,7 @@ import { Info, Mark, Me } from '../api';
 import { Session, authInterceptor } from '../session';
 import { Marks } from './marks';
 
-const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: false, sso: false };
+const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: false, sso: false, webSignIn: false };
 const me: Me = { id: 'p1', name: 'Асанов Серик', admin: false };
 
 const mark = (id: string, change: Partial<Mark> = {}): Mark => ({

@@ -145,17 +145,19 @@ sudo docker compose logs kodex
 
 ## Signing in with VITRUVIUS
 
-By default staff sign in with access keys. For them to sign in with their VITRUVIUS account, add the address of the VITRUVIUS sign-in server you were given to `.env`:
+By default staff sign in with access keys. For them to sign in with their VITRUVIUS account, tell us the address people open Kodex at and add what we send you to `.env`:
 
 ```sh
 KODEX_IDENTITY_AUTHORITY=https://vitruvius-sign-in-server-address
+KODEX_IDENTITY_CLIENT_ID=name-of-your-kodex
+KODEX_PUBLIC_URL=https://address-of-your-kodex
 ```
 
 and restart: `sudo docker compose up -d`. This is the only outgoing connection Kodex makes; without this line Kodex connects nowhere.
 
 An `http://` address is fit only for a sign-in server in your local network: the signing keys then travel unencrypted, and Kodex writes a warning to the log at start.
 
-A new person waits after their first sign-in until an administrator admits them. The settings can let in everyone who has an account. To add an administrator who signs in with VITRUVIUS (`<sub>` is the id of their account):
+A new person waits after their first sign-in until an administrator admits them. The list shows their e-mail address. VITRUVIUS does not check these addresses: before admitting someone, make sure they really are your colleague. The settings can let in everyone who has an account. To add an administrator who signs in with VITRUVIUS (`<sub>` is the id of their account):
 
 ```sh
 sudo docker compose run --rm kodex admin add --account <sub> "Ivan Petrov"

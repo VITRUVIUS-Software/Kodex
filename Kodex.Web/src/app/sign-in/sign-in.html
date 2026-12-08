@@ -9,6 +9,16 @@
       <p class="count">{{ documents() }}</p>
     }
 
+    @if (info()?.webSignIn) {
+      <a class="vitruvius" [href]="vitruviusUrl" (click)="toVitruvius()">Войти через VITRUVIUS</a>
+      @if (waitingVitruvius()) {
+        <p class="hint" role="status">Вы вошли, но администратор ещё не открыл вам доступ. Когда откроет, войдите снова.</p>
+      } @else if (failed()) {
+        <p class="bad" role="alert">Войти через VITRUVIUS не получилось. Попробуйте ещё раз или войдите по ключу.</p>
+      }
+      <p class="or">или по ключу</p>
+    }
+
     <form (submit)="$event.preventDefault(); submit()">
       <label for="key">Ключ доступа</label>
       <div class="field">
