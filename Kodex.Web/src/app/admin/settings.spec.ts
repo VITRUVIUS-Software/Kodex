@@ -7,7 +7,7 @@ import { Info, Settings } from '../api';
 import { Session } from '../session';
 import { SettingsPage } from './settings';
 
-const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: true };
+const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: true, webSignIn: false };
 const stored: Settings = { name: 'Нормы', anonymousRead: false, ssoAccess: 'list', scanMinutes: 10 };
 
 describe('Settings page', () => {

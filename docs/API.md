@@ -42,7 +42,8 @@ Scan results (not HTTP errors, see `GET /api/admin/state`): `library-unavailable
 A request signs in with `Authorization: Bearer <token>`:
 
 - **Access key** `kdx_…` (36 characters). Made by `admin add` on the host or by an administrator (`POST /api/admin/people`). Checked on every request: a revoked key or a removed person gets `401` at the next request.
-- **VITRUVIUS access token** (only when `Kodex__Identity__Authority` is set): a JWT of type `at+jwt` for audience `Kodex__Identity__Audience` (default `kodex`), issued to a person (it has `amr`). The first sign-in of an account adds a person; with `ssoAccess: "list"` that person waits (`403 not-admitted`) until an administrator admits them.
+- **VITRUVIUS access token** (only when `Kodex__Identity__Authority` is set): a JWT of type `at+jwt` for audience `Kodex__Identity__Audience` (default `kodex`), issued to a person (it has `amr`). The first sign-in of an account adds a person; with `ssoAccess: "list"` that person waits (`403 not-admitted`) until an administrator admits them. The person is named by the token's `email` when it has one, otherwise by the account id, until an administrator renames them.
+- **Browser cookie** (only when `Kodex__Identity__ClientId` is set too). `GET /api/sign-in?return=<local path>` goes to VITRUVIUS and comes back with the cookie `kodex.sign-in` (12 hours), or to `/sign-in?failed=1`. The cookie counts only in requests with the header `X-Kodex` and no `Authorization`. `GET /api/sign-out` ends it and the VITRUVIUS session; `POST /api/sign-out` ends only the cookie.
 
 Four access levels:
 
@@ -66,10 +67,10 @@ A key that does not work is `401` at every level above anonymous, also while ano
 What the sign-in page shows.
 
 ```json
-{ "name": "Kodex", "version": "1.0.0", "documents": 1240, "anonymousRead": false, "sso": true }
+{ "name": "Kodex", "version": "1.0.0", "documents": 1240, "anonymousRead": false, "sso": true, "webSignIn": true }
 ```
 
-`version` is the build's informational version (it may carry a `+<commit>` suffix); `documents` counts indexed documents; `sso` says whether VITRUVIUS sign-in is on.
+`version` is the build's informational version (it may carry a `+<commit>` suffix); `documents` counts indexed documents; `sso` says whether VITRUVIUS tokens are taken; `webSignIn`, whether the browser can sign in through VITRUVIUS.
 
 ## Norms
 
@@ -118,9 +119,10 @@ The documents of a section, of a pack, or all of them, by designation, then by t
 
 ```json
 { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "…", "sourceUrl": null,
-  "fileName": "ГОСТ 10060-2012 Бетоны.doc", "entry": null, "format": "doc", "status": "indexed", "reason": null, "pageCount": 1 }
+  "fileName": "ГОСТ 10060-2012 Бетоны.doc", "entry": null, "format": "doc", "status": "indexed", "reason": null, "pageCount": 1, "sha256": "…" }
 ```
 
+- `sha256`: of the file. A file replaced in the library keeps its `id`: a client that keeps copies keys them by this.
 - `entry`: the file's name inside a ZIP of the library; null for a plain file.
 - `format`: `pdf`, `docx`, `doc`, `html`, `zip`, `rar`, `unknown`.
 - `status`: `indexed`, `scan` (pictures only, no text), `unsupported` (could not be read; `reason` says why). A document gone from the library is `404 not-found`.
@@ -359,5 +361,7 @@ Environment variables of the image (everything else is in the settings above):
 | `Kodex__Library` | `/library` | the library folder, read-only |
 | `Kodex__Identity__Authority` | empty | VITRUVIUS sign-in server; empty = keys only, Kodex connects nowhere |
 | `Kodex__Identity__Audience` | `kodex` | the audience VITRUVIUS tokens must have |
+| `Kodex__Identity__ClientId` | empty | this instance's client at the sign-in server; empty = no VITRUVIUS sign-in in the browser |
+| `Kodex__PublicUrl` | empty | the address people open Kodex at; empty = taken from the request (wrong behind an HTTPS proxy) |
 
 Commands of the image: `migrate` (brings the database schema up to date, then exits), `admin add "<name>"` (an administrator with a key, printed once), `admin add --account <sub> "<name>"` (an administrator who signs in with that VITRUVIUS account; a removed person with that account is restored, and the command says so). An `http://` authority is logged as a warning at start: the signing keys are fetched unencrypted.

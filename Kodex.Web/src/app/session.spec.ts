@@ -11,7 +11,7 @@ import { Session, adminGuard, authInterceptor, personGuard, readerGuard } from '
 class Stub {}
 
 const info = (over: Partial<Info> = {}): Info => ({
-  name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: false, sso: false, ...over,
+  name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: false, sso: false, webSignIn: false, ...over,
 });
 const person = (admin = false): Me => ({ id: 'p1', name: 'Анна', admin });
 const tick = () => new Promise((r) => setTimeout(r));
@@ -54,6 +54,61 @@ describe('session', () => {
 
   const run = (guard: typeof readerGuard, url = '/marks') =>
     TestBed.runInInjectionContext(() => guard({} as ActivatedRouteSnapshot, { url } as RouterStateSnapshot));
+
+  describe('VITRUVIUS sign-in', () => {
+    const boots = async (answer: (r: ReturnType<HttpTestingController['expectOne']>) => void) => {
+      const loaded = session.load();
+      http.expectOne('/api/info').flush(info({ webSignIn: true, anonymousRead: true }));
+      await tick();
+      const me = http.expectOne('/api/me');
+      expect(me.request.headers.get('X-Kodex')).toBe('1');
+      expect(me.request.headers.has('Authorization')).toBe(false);
+      answer(me);
+      await loaded;
+    };
+
+    it('asks who came back from VITRUVIUS, with the header the cookie needs', async () => {
+      session.startVitruvius();
+      await boots((me) => me.flush(person()));
+      expect(session.signedIn()).toBe(true);
+      expect(session.byVitruvius()).toBe(true);
+    });
+
+    it('drops the cookie of a person who waits, so open reading goes on', async () => {
+      session.startVitruvius();
+      await boots((me) => me.flush({ detail: 'not-admitted' }, { status: 403, statusText: '' }));
+      const out = http.expectOne('/api/sign-out');
+      expect(out.request.method).toBe('POST');
+      out.flush(null);
+      expect(session.waitingVitruvius()).toBe(true);
+      expect(session.waiting()).toBe(false);
+      expect(session.byVitruvius()).toBe(false);
+    });
+
+    it('an ended session is forgotten without a call', async () => {
+      session.startVitruvius();
+      await boots((me) => me.flush(null, { status: 401, statusText: '' }));
+      expect(session.byVitruvius()).toBe(false);
+      // The refusal sends nobody into a loop: the next start asks nothing.
+      const again = session.load();
+      http.expectOne('/api/info').flush(info({ webSignIn: true }));
+      await again;
+    });
+
+    it('a new key for oneself does not change how one is signed in', () => {
+      session.startVitruvius();
+      session.replaceKey('kdx_new');
+      expect(session.key()).toBeNull();
+    });
+
+    it('a key replaces the VITRUVIUS session', async () => {
+      session.startVitruvius();
+      const done = session.signIn('kdx_abc');
+      http.expectOne('/api/me').flush(person());
+      await done;
+      expect(session.byVitruvius()).toBe(false);
+    });
+  });
 
   describe('interceptor', () => {
     it('adds the stored key', () => {

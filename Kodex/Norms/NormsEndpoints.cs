@@ -47,6 +47,7 @@ public static class NormsEndpoints
                 status = document.Status,
                 reason = document.Reason,
                 pageCount = document.PageCount,
+                sha256 = document.Sha256,
             });
     }
 

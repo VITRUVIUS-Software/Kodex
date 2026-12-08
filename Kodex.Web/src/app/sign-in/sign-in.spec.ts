@@ -12,7 +12,7 @@ import { SignIn } from './sign-in';
 class Stub {}
 
 const info = (over: Partial<Info> = {}): Info => ({
-  name: 'Нормы ТОО «Север-Проект»', version: '1.0.3+abc1234', documents: 2418, anonymousRead: false, sso: false, ...over,
+  name: 'Нормы ТОО «Север-Проект»', version: '1.0.3+abc1234', documents: 2418, anonymousRead: false, sso: false, webSignIn: false, ...over,
 });
 
 describe('SignIn', () => {
@@ -37,6 +37,18 @@ describe('SignIn', () => {
   });
 
   afterEach(() => http.verify());
+
+  it('offers VITRUVIUS only where it is set up, and says when it failed', async () => {
+    await open(info({ webSignIn: true }), '/sign-in?return=%2Fmarks&failed=1');
+    const link = page.querySelector<HTMLAnchorElement>('a.vitruvius')!;
+    expect(link.getAttribute('href')).toBe('/api/sign-in?return=%2Fmarks');
+    expect(page.textContent).toContain('Войти через VITRUVIUS не получилось');
+  });
+
+  it('has no VITRUVIUS link without it', async () => {
+    await open(info());
+    expect(page.querySelector('a.vitruvius')).toBeNull();
+  });
 
   async function open(i: Info, url = '/sign-in') {
     const loaded = TestBed.inject(Session).load();
@@ -88,7 +100,7 @@ describe('SignIn', () => {
   });
 
   it('has no VITRUVIUS button', async () => {
-    await open(info({ sso: true }));
+    await open(info({ sso: true, webSignIn: false }));
     expect(page.textContent).not.toContain('Войти через VITRUVIUS');
   });
 

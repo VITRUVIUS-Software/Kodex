@@ -7,7 +7,7 @@ import { Info, Pack } from '../api';
 import { Session } from '../session';
 import { AdminPacks } from './packs';
 
-const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: false };
+const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: false, webSignIn: false };
 
 const pack = (id: string, name: string, change: Partial<Pack> = {}): Pack => ({
   id, name, visibility: 'everyone', owner: null, mine: false, sharedWith: [], documents: [], ...change,

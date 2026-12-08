@@ -19,7 +19,9 @@ function localUrl(url: string | null): string {
 export class SignIn {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
-  private readonly returnUrl = localUrl(inject(ActivatedRoute).snapshot.queryParamMap.get('return'));
+  private readonly query = inject(ActivatedRoute).snapshot.queryParamMap;
+  private readonly returnUrl = localUrl(this.query.get('return'));
+  protected readonly vitruviusUrl = `/api/sign-in?return=${encodeURIComponent(this.returnUrl)}`;
 
   protected readonly info = this.session.info;
   protected readonly documents = computed(() => {
@@ -31,9 +33,17 @@ export class SignIn {
 
   protected readonly key = signal('');
   protected readonly problem = signal('');
+  /** The service brought the visitor back from VITRUVIUS without a sign-in. */
+  protected readonly failed = signal(this.query.has('failed'));
   /** A refusal of the last attempt, or the notice that the stored key was dropped for a person who waits. */
   protected readonly notice = computed(() => this.problem() || (this.session.waiting() ? codeText('not-admitted') : ''));
   protected readonly busy = signal(false);
+
+  protected readonly waitingVitruvius = this.session.waitingVitruvius;
+
+  protected toVitruvius(): void {
+    this.session.startVitruvius();
+  }
 
   protected async submit(): Promise<void> {
     const key = this.key().trim();

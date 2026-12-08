@@ -7,7 +7,7 @@ import { Hit, Info, Me, Pack, PackDocument } from '../api';
 import { Session, authInterceptor } from '../session';
 import { Packs } from './packs';
 
-const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: true, sso: false };
+const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: true, sso: false, webSignIn: false };
 const me: Me = { id: 'p1', name: 'Асанов Серик', admin: false };
 const admin: Me = { ...me, admin: true };
 

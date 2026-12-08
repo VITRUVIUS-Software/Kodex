@@ -7,8 +7,10 @@ import { Api, Info, Me } from './api';
 import { RecentDocuments } from './recent';
 
 const KEY = 'kodex.key';
+/** Set while the sign-in is the service's cookie, which the page itself cannot see. */
+const VITRUVIUS = 'kodex.vitruvius';
 
-/** Who is looking: the instance's public facts, and the person behind the stored key (null = anonymous). */
+/** Who is looking: the instance's public facts, and the person behind the stored key or the VITRUVIUS cookie (null = anonymous). */
 @Injectable({ providedIn: 'root' })
 export class Session {
   private readonly api = inject(Api);
@@ -16,26 +18,46 @@ export class Session {
   private readonly _info = signal<Info | null>(null);
   private readonly _me = signal<Me | null>(null);
   private readonly _waiting = signal(false);
+  private readonly _waitingVitruvius = signal(false);
 
   readonly info = this._info.asReadonly();
   readonly me = this._me.asReadonly();
   readonly signedIn = computed(() => this._me() !== null);
   /** The stored key was dropped because its person waits for an administrator (`403 not-admitted`); the sign-in page says so. */
   readonly waiting = this._waiting.asReadonly();
+  /** The same for a person who came through VITRUVIUS. */
+  readonly waitingVitruvius = this._waitingVitruvius.asReadonly();
 
   /** The stored key; storage is the one place it lives. */
   key(): string | null {
     return localStorage.getItem(KEY);
   }
 
-  /** Reads `/api/info`, then `/api/me` when a key is stored. Call again to refresh (e.g. after the settings change). */
+  byVitruvius(): boolean {
+    return localStorage.getItem(VITRUVIUS) !== null;
+  }
+
+  /** The visitor leaves for VITRUVIUS; when the page loads again, the cookie says who it is. */
+  startVitruvius(): void {
+    localStorage.removeItem(KEY);
+    localStorage.setItem(VITRUVIUS, '1');
+  }
+
+  /** What signs a request in: the key, or the header without which the service ignores the cookie. */
+  headers(): Record<string, string> {
+    const key = this.key();
+    if (key) return { Authorization: `Bearer ${key}` };
+    return this.byVitruvius() ? { 'X-Kodex': '1' } : {};
+  }
+
+  /** Reads `/api/info`, then `/api/me` when a key is stored or the sign-in is VITRUVIUS. Call again to refresh (e.g. after the settings change). */
   async load(): Promise<void> {
     try {
       this._info.set(await firstValueFrom(this.api.info()));
     } catch {
       // The service is not reachable; the guards then treat the instance as closed.
     }
-    if (!this.key()) {
+    if (!this.key() && !this.byVitruvius()) {
       this._me.set(null);
       return;
     }
@@ -70,40 +92,46 @@ export class Session {
       throw e;
     }
     localStorage.setItem(KEY, key);
+    localStorage.removeItem(VITRUVIUS);
     return 'ok';
   }
 
   /** The stored key was replaced on the service (an administrator got a new one for themselves): the old one no longer works. */
   replaceKey(key: string): void {
-    localStorage.setItem(KEY, key);
+    // Signed in through VITRUVIUS: the key is for elsewhere (Studio).
+    if (this.key()) localStorage.setItem(KEY, key);
   }
 
   signOut(): void {
     localStorage.removeItem(KEY);
+    localStorage.removeItem(VITRUVIUS);
     // The next person at this computer does not see what was read.
     this.recent.clear();
     this._me.set(null);
     this._waiting.set(false);
   }
 
-  /** The stored key stopped working: drop it; `waiting` says whether the person waits for admission. */
+  /** The sign-in stopped working: drop it; `waiting` says whether the person waits for admission. */
   expire(waiting: boolean): void {
+    // The cookie of a person who waits would refuse even open reading.
+    const vitruvius = waiting && this.byVitruvius();
+    if (vitruvius) this.api.dropCookie().subscribe({ error: () => undefined });
     this.signOut();
-    this._waiting.set(waiting);
+    this._waiting.set(waiting && !vitruvius);
+    this._waitingVitruvius.set(vitruvius);
   }
 }
 
 const isNotAdmitted = (e: HttpErrorResponse) => e.status === 403 && e.error?.detail === 'not-admitted';
 
-/** Adds the stored key to every request. A key that no longer works (401, or 403 not-admitted) is dropped and the visitor goes to sign-in. */
+/** Adds the sign-in (a key or the cookie's header) to every request. One that no longer works (401, or 403 not-admitted) is dropped and the visitor goes to sign-in. */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const session = inject(Session);
   const router = inject(Router);
   const location = inject(Location);
   // A request that brings its own Authorization is a sign-in attempt: its 401 is an answer, not a revoked key.
   const own = req.headers.has('Authorization');
-  const key = session.key();
-  if (key && !own) req = req.clone({ setHeaders: { Authorization: `Bearer ${key}` } });
+  if (!own) req = req.clone({ setHeaders: session.headers() });
   return next(req).pipe(
     catchError((e) => {
       if (e instanceof HttpErrorResponse && !own && (e.status === 401 || isNotAdmitted(e))) {

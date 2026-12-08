@@ -1,5 +1,6 @@
 using System.Reflection;
 using Kodex.Library;
+using Kodex.People;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -23,6 +24,7 @@ public static class InfoEndpoint
             documents = await database.Set<Document>().CountAsync(d => d.Status == Document.Indexed, cancellationToken),
             anonymousRead = settings.AnonymousRead,
             sso = !string.IsNullOrEmpty(configuration["Kodex:Identity:Authority"]),
+            webSignIn = WebSignIn.ClientOf(configuration) is not null,
         });
     }
 }

@@ -7,7 +7,7 @@ import { AdminState, Api, Info, Problem } from '../api';
 import { Session } from '../session';
 import { StatePage } from './state';
 
-const info: Info = { name: 'Нормы ТОО «Север-Проект»', version: '1.0.3', documents: 3, anonymousRead: false, sso: false };
+const info: Info = { name: 'Нормы ТОО «Север-Проект»', version: '1.0.3', documents: 3, anonymousRead: false, sso: false, webSignIn: false };
 
 const NOW = new Date(2026, 11, 4, 12, 0);
 
