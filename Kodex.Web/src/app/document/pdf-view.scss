@@ -1,0 +1,47 @@
+// The parts of pdfjs-dist/web/pdf_viewer.css a reader needs (the whole file is 170 kB, mostly forms and editors).
+// Not encapsulated: pdf.js makes these elements itself.
+kdx-pdf-view { position: relative; display: block; background: #e3e5e0; }
+kdx-pdf-view .box { position: absolute; inset: 0; overflow: auto; &:focus-visible { outline: 2px solid var(--kdx-ink); outline-offset: -2px; } }
+
+.pdfViewer {
+  --scale-factor: 1;
+  .page {
+    --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px;
+    position: relative; margin: 0 auto 12px; direction: ltr; background: #fff;
+  }
+  .canvasWrapper { width: 100%; height: 100%; overflow: hidden; }
+  .canvasWrapper canvas { position: absolute; top: 0; left: 0; display: block; width: 100%; height: 100%; contain: content; }
+}
+
+.textLayer {
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size));
+  position: absolute; inset: 0; z-index: 0; overflow: clip; text-align: initial; line-height: 1; letter-spacing: normal; word-spacing: normal;
+  text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0;
+  span, br { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+  > :not(.markedContent), .markedContent span:not(.markedContent) {
+    --font-height: 0; --scale-x: 1; --rotate: 0deg;
+    z-index: 1; font-size: calc(var(--text-scale-factor) * var(--font-height));
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+  }
+  .markedContent { display: contents; }
+  span[role='img'] { user-select: none; cursor: default; }
+  ::selection { background: rgb(0 90 255 / 0.25); color: transparent; }
+  br::selection { background: transparent; }
+  .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+  &.selecting .endOfContent { top: 0; }
+}
+
+// Links inside the document: its own table of contents.
+.annotationLayer {
+  position: absolute; top: 0; left: 0; pointer-events: none; transform-origin: 0 0;
+  section { position: absolute; box-sizing: border-box; pointer-events: auto; transform-origin: 0 0; user-select: none; }
+  .linkAnnotation > a { position: absolute; inset: 0; }
+  .linkAnnotation > a:hover { background: rgb(194 65 12 / 0.12); }
+  .popupAnnotation { display: none; }
+}
+.textLayer.selecting ~ .annotationLayer section { pointer-events: none; }
+
+// Over the drawn page, so the letters must show through.
+::highlight(kdx-hit) { background-color: rgb(249 115 22 / 0.32); }
+::highlight(kdx-mine) { background-color: rgb(250 204 21 / 0.42); }
+::highlight(kdx-shared) { background-color: rgb(75 81 91 / 0.22); }

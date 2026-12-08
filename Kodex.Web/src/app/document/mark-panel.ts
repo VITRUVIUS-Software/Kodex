@@ -5,6 +5,9 @@ import { errorText } from '../errors';
 import { Share, SharePicker } from '../share-picker';
 import { MarkCard } from './mark-card';
 
+/** A new mark being written: its quote, and the page the quote is on. */
+export interface Draft { quote: string; page: number }
+
 const privately = (): Share => ({ visibility: 'private', sharedWith: [] });
 
 /** «Пометки» beside the page: the new-mark form, and the marks of this page, mine or the others' of the document. */
@@ -23,8 +26,9 @@ export class MarkPanel {
   readonly marks = input.required<Mark[]>();
   /** Ids of the marks of this page whose quote is not in its text. */
   readonly missing = input.required<ReadonlySet<string>>();
-  /** The quote of a new mark being written; null when there is none. */
-  readonly draft = model<string | null>(null);
+  /** A scan and an unread file have no text to select. */
+  readonly selectable = input(true);
+  readonly draft = model<Draft | null>(null);
   /** A mark was added, changed or deleted. */
   readonly changed = output();
 
@@ -36,14 +40,14 @@ export class MarkPanel {
 
   /** The note and visibility of the new mark start empty and private with every new draft. */
   protected readonly note = linkedSignal({ source: this.draft, computation: () => '' });
-  protected readonly share = linkedSignal<string | null, Share>({ source: this.draft, computation: privately });
+  protected readonly share = linkedSignal<Draft | null, Share>({ source: this.draft, computation: privately });
   protected readonly problem = signal('');
   /** A request is on its way: a second press of «Сохранить пометку» would add the mark twice. */
   protected readonly busy = signal(false);
 
-  protected add(quote: string): void {
+  protected add({ quote, page }: Draft): void {
     const note = this.note().trim();
-    this.run(this.api.addMark({ documentId: this.documentId(), page: this.page(), quote, ...(note ? { note } : {}), ...this.share() }), () =>
+    this.run(this.api.addMark({ documentId: this.documentId(), page, quote, ...(note ? { note } : {}), ...this.share() }), () =>
       this.close(),
     );
   }

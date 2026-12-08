@@ -1,93 +1,196 @@
-<div class="layout">
-  <aside class="filters" aria-label="Фильтры">
-    <section>
-      <h2 class="caps">Где искать</h2>
-      <label><input type="radio" name="pack" [checked]="!pack()" (change)="choose({ pack: null, section: null })" />Везде</label>
-      @for (p of packs(); track p.id) {
-        <label>
-          <input type="radio" name="pack" [checked]="pack() === p.id" (change)="choose({ pack: p.id, section: null })" />{{ p.name }}
-          <span class="n">{{ indexed(p) }}</span>
-        </label>
+@if (home()) {
+  <div class="home">
+    <h1>Найдите нужный пункт</h1>
+    <form role="search" (submit)="$event.preventDefault(); find(box.value)">
+      <i class="pi pi-search"></i>
+      <input #box type="search" aria-label="Поиск по нормам" placeholder="Обозначение, номер или слова" maxlength="200" autofocus />
+      <button type="submit">Найти</button>
+    </form>
+    <p class="examples">
+      Например:
+      @for (e of EXAMPLES; track e) {
+        <a routerLink="/search" [queryParams]="{ q: e }">{{ e }}</a>
       }
-    </section>
-    @if (sections().length) {
-      <section>
-        <h2 class="caps">Раздел</h2>
-        <label><input type="radio" name="section" [checked]="!section()" (change)="choose({ section: null })" />Все разделы</label>
-        @for (s of sections(); track s.section) {
-          <label>
-            <input type="radio" name="section" [checked]="section() === s.section" (change)="choose({ section: s.section })" />{{ s.section }}
-            <span class="n">{{ s.count }}</span>
-          </label>
-        }
-      </section>
-    }
-    @if (session.signedIn()) {
-      <section>
-        <h2 class="caps">Документ</h2>
-        <label><input type="checkbox" [checked]="onlyMarked()" (change)="onlyMarked.set(!onlyMarked())" />Только с моими пометками</label>
-        <label><input type="checkbox" [checked]="onlyFavorite()" (change)="onlyFavorite.set(!onlyFavorite())" />Только избранное</label>
-      </section>
-    }
-  </aside>
+    </p>
 
-  <div class="results">
     @if (problem()) {
       <p class="bad" role="alert">{{ problem() }}</p>
     }
-    @if (asked()) {
-      @if (groups().length) {
-        <h1>
-          {{ total() }} {{ plural(total(), ['место', 'места', 'мест']) }} в {{ groups().length }}
-          {{ plural(groups().length, ['документе', 'документах', 'документах']) }}
-          <small>сначала совпадения по обозначению, потом по тексту</small>
-        </h1>
-        @if (capped()) {
-          <p class="cap">Показаны первые {{ LIMIT }} мест — уточните запрос</p>
+
+    @if (recent().length) {
+      <section>
+        <h2>Вы недавно открывали</h2>
+        <ul class="docs">
+          @for (d of recent(); track d.id) {
+            <li>
+              <a [routerLink]="['/documents', d.id]" [queryParams]="{ page: d.page }">
+                <span class="des">{{ d.designation }}</span><span class="name">{{ d.title }}</span><span class="at">стр. {{ d.page }}</span>
+              </a>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @if (packs().length) {
+      <section>
+        <h2>Норм-паки</h2>
+        <ul class="tiles">
+          @for (p of packs(); track p.id) {
+            <li><a [routerLink]="['/packs', p.id]"><b>{{ p.name }}</b><span class="n">{{ p.documents.length }}</span></a></li>
+          }
+        </ul>
+      </section>
+    }
+
+    @if (sections().length) {
+      <section>
+        <h2>Все документы по разделам</h2>
+        <ul class="tiles">
+          @for (s of sections(); track s.section) {
+            <li>
+              <a routerLink="/search" [queryParams]="{ section: s.section }"><b>{{ s.short }}</b><span class="n">{{ s.count }}</span><span class="rest">{{ s.rest }}</span></a>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  </div>
+} @else if (listing()) {
+  <div class="list">
+    <a class="up" routerLink="/search">← Все разделы</a>
+    <h1>{{ sectionName(section()!).short }}</h1>
+    <p class="rest">{{ sectionName(section()!).rest }}</p>
+    @if (problem()) {
+      <p class="bad" role="alert">{{ problem() }}</p>
+    }
+    @if (documents(); as all) {
+      <div class="narrow">
+        <input #narrowBox type="search" aria-label="Отобрать в списке" placeholder="Отобрать по номеру или названию" [value]="narrow()" (input)="narrow.set(narrowBox.value)" />
+        <span>{{ listed().length }} {{ plural(listed().length, ['документ', 'документа', 'документов']) }}</span>
+      </div>
+      <ul class="docs">
+        @for (d of listed(); track d.id) {
+          <li>
+            <a [routerLink]="['/documents', d.id]">
+              <span class="des">{{ d.designation }}</span><span class="name">{{ d.title }}</span>
+              @if (d.status !== 'indexed') {
+                <span class="at">{{ d.status === 'scan' ? 'скан, в поиск не входит' : 'можно только скачать' }}</span>
+              }
+            </a>
+          </li>
+        } @empty {
+          <li class="none">Таких документов в разделе нет.</li>
         }
-        @for (g of groups(); track g.documentId) {
-          <article>
-            <div class="head">
-              <span class="mono">{{ g.designation }}</span>
-              <span class="tags">
-                @for (p of packsOf(g.documentId); track p.id) {
-                  <span class="chip"><i class="pi pi-box"></i>{{ p.name }}</span>
-                }
+      </ul>
+    } @else if (loading()) {
+      <p class="none" role="status">Загружаем список…</p>
+    }
+  </div>
+} @else {
+  <div class="layout">
+    <aside class="filters" aria-label="Фильтры">
+      @if (packs().length) {
+        <section>
+          <h2>Где искать</h2>
+          <label><input type="radio" name="pack" [checked]="!pack()" (change)="choose({ pack: null, section: null })" /><span>Везде</span></label>
+          @for (p of packs(); track p.id) {
+            <label><input type="radio" name="pack" [checked]="pack() === p.id" (change)="choose({ pack: p.id, section: null })" /><span>{{ p.name }}</span></label>
+          }
+        </section>
+      }
+      @if (sections().length) {
+        <section>
+          <h2>Раздел</h2>
+          <label><input type="radio" name="section" [checked]="!section()" (change)="choose({ section: null })" /><span>Все разделы</span></label>
+          @for (s of sections(); track s.section) {
+            <label [title]="s.section">
+              <input type="radio" name="section" [checked]="section() === s.section" (change)="choose({ section: s.section })" /><span>{{ s.short }}</span>&ngsp;
+              <span class="n">{{ s.count }}</span>
+            </label>
+          }
+        </section>
+      }
+      @if (markedIds().size || favoriteIds().size) {
+        <section>
+          <h2>Показать</h2>
+          @if (markedIds().size) {
+            <label><input type="checkbox" [checked]="onlyMarked()" (change)="onlyMarked.set(!onlyMarked())" /><span>Только с моими пометками</span></label>
+          }
+          @if (favoriteIds().size) {
+            <label><input type="checkbox" [checked]="onlyFavorite()" (change)="onlyFavorite.set(!onlyFavorite())" /><span>Только избранное</span></label>
+          }
+        </section>
+      }
+    </aside>
+
+    <div class="results">
+      @if (problem()) {
+        <p class="bad" role="alert">{{ problem() }}</p>
+      }
+      @if (asked()) {
+        @if (groups().length) {
+          <h1>
+            {{ total() }} {{ plural(total(), ['место', 'места', 'мест']) }} в {{ groups().length }}
+            {{ plural(groups().length, ['документе', 'документах', 'документах']) }}
+          </h1>
+          @if (loose()) {
+            <p class="cap">Всех слов вместе нигде нет — показаны места, где есть хотя бы часть из них.</p>
+          } @else if (capped()) {
+            <p class="cap">Это {{ LIMIT }} самых подходящих мест. Чтобы сузить поиск, выберите раздел или добавьте слово.</p>
+          }
+          @for (g of groups(); track g.documentId) {
+            <article>
+              <div class="head">
+                <a class="title" [routerLink]="['/documents', g.documentId]" [queryParams]="{ q: q() }">
+                  @if (g.designation) {<span class="des">{{ g.designation }}</span>}{{ g.title }}
+                </a>
                 @if (session.signedIn()) {
                   <button
                     type="button"
                     class="star"
                     [attr.aria-pressed]="favoriteIds().has(g.documentId)"
                     [attr.aria-label]="favoriteIds().has(g.documentId) ? 'Убрать из избранного' : 'В избранное'"
+                    [title]="favoriteIds().has(g.documentId) ? 'Убрать из избранного' : 'В избранное'"
                     (click)="toggleFavorite(g.documentId)"
                   >
                     <i class="pi" [class.pi-star-fill]="favoriteIds().has(g.documentId)" [class.pi-star]="!favoriteIds().has(g.documentId)"></i>
                   </button>
                 }
-              </span>
-            </div>
-            <a class="title" [routerLink]="['/documents', g.documentId]" [queryParams]="{ q: q() }">{{ g.title }}</a>
-            @for (h of g.hits.slice(0, PER_CARD); track $index) {
-              <div class="hit">
-                <span class="page">стр.<b>{{ h.page }}</b></span>
-                <a [routerLink]="['/documents', g.documentId]" [queryParams]="{ page: h.page, q: q() }">
-                  <!-- one line: whitespace around an interpolation would show as spaces in the norm's text -->
-                  @for (part of snippetParts(h.snippet); track $index) {@if (part.hit) {<b>{{ part.text }}</b>} @else {{{ part.text }}}}
-                </a>
               </div>
+              @for (p of packsOf(g.documentId); track p.id) {
+                <span class="chip"><i class="pi pi-box"></i>{{ p.name }}</span>
+              }
+              @for (h of g.hits.slice(0, PER_CARD); track $index) {
+                <a class="hit" [routerLink]="['/documents', g.documentId]" [queryParams]="{ page: h.page, q: q() }">
+                  <span class="page">стр. {{ h.page }}</span>
+                  <!-- one line: whitespace around an interpolation would show as spaces in the norm's text -->
+                  <span class="snippet">@for (part of snippetParts(h.snippet); track $index) {@if (part.hit) {<b>{{ part.text }}</b>} @else {{{ part.text }}}}</span>
+                </a>
+              }
+              @if (g.hits.length > PER_CARD) {
+                <a class="more" [routerLink]="['/documents', g.documentId]" [queryParams]="{ page: g.hits[PER_CARD].page, q: q() }">
+                  Ещё {{ g.hits.length - PER_CARD }} {{ plural(g.hits.length - PER_CARD, ['место', 'места', 'мест']) }} в документе
+                </a>
+              }
+            </article>
+          }
+        } @else if (!loading()) {
+          <div class="none">
+            <p><b>Ничего не нашлось.</b></p>
+            @if (onlyMarked() || onlyFavorite()) {
+              <p>Среди найденного нет документов под выбранный отбор — снимите его слева.</p>
+            } @else if (section() || pack()) {
+              <p>Вы ищете не везде. <button type="button" class="link" (click)="choose({ section: null, pack: null })">Искать во всех документах</button></p>
+            } @else {
+              <p>Попробуйте номер без года, например «2.04-01», или другие слова. Можно <a routerLink="/search">посмотреть документы по разделам</a>.</p>
             }
-            @if (g.hits.length > PER_CARD) {
-              <a class="more" [routerLink]="['/documents', g.documentId]" [queryParams]="{ q: q() }">
-                Ещё {{ g.hits.length - PER_CARD }} {{ plural(g.hits.length - PER_CARD, ['место', 'места', 'мест']) }} в документе
-              </a>
-            }
-          </article>
+          </div>
         }
-      } @else if (!loading()) {
-        <p class="none">Ничего не нашлось. Попробуйте обозначение без года или другие слова.</p>
       }
-    } @else if (!q().trim()) {
-      <p class="none hint">Введите обозначение или слова — например, «ГОСТ 10180» или «защитный слой бетона».</p>
-    }
+      @if (loading() && !asked()) {
+        <p class="none" role="status">Ищем…</p>
+      }
+    </div>
   </div>
-</div>
+}

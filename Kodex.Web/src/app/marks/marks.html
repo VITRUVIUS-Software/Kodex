@@ -11,7 +11,9 @@
 @for (m of shown(); track m.id) {
   <kdx-mark-card [mark]="m" (changed)="load()" />
 } @empty {
-  <p class="none">Пометок нет.</p>
+  <p class="none">
+    {{ tab() === 'mine' ? 'Пометок нет. Откройте документ и выделите мышью нужный текст — появится кнопка «Пометить».' : 'Пометок нет. Здесь появятся те, которыми поделились коллеги.' }}
+  </p>
 }
 @if (left()) {
   <button type="button" class="btn" (click)="more()">Показать ещё (осталось {{ left() }})</button>

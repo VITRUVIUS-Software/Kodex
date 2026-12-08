@@ -88,19 +88,46 @@ describe('Search page', () => {
     expect(asked).toEqual([]);
   });
 
-  it('shows a hint in the results area when there is no query', async () => {
-    await open('/search');
-    expect(page.querySelector('.results .hint')?.textContent?.trim()).toBe('Введите обозначение или слова — например, «ГОСТ 10180» или «защитный слой бетона».');
-  });
-
-  it('shows the hint for a blank query too', async () => {
+  it('starts with a search box, the documents opened last and the sections, the largest first', async () => {
+    localStorage.setItem('kodex.recent', JSON.stringify([{ id: 'r', designation: 'СП 1', title: 'Недавний', page: 7 }]));
     await open('/search?q=%20%20');
-    expect(page.querySelector('.results .hint')).not.toBeNull();
+    expect(page.querySelector('.home input[type=search]')).not.toBeNull();
+    expect(page.querySelector('.docs a')?.getAttribute('href')).toBe('/documents/r?page=7');
+    expect([...page.querySelectorAll('.tiles b')].map((b) => b.textContent)).toEqual(['Бетоны', 'Пожарная безопасность']);
+    const form = page.querySelector('.home form') as HTMLFormElement;
+    form.querySelector('input')!.value = ' 2.04-01 ';
+    form.dispatchEvent(new Event('submit'));
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/search?q=2.04-01');
+    http.match((r) => r.url === '/api/norms/sections').forEach((r) => r.flush([]));
+    searches().forEach((r) => r.flush([]));
   });
 
-  it('has no hint while a query is answered', async () => {
-    await open('/search?q=слой', { hits: [hit('a', 1)] });
-    expect(page.querySelector('.hint')).toBeNull();
+  it('lists the documents of a section without a query, and narrows them by typing', async () => {
+    await open('/search?section=Бетоны');
+    expect(asked).toEqual([]);
+    const listed = http.expectOne((r) => r.url === '/api/norms/documents');
+    expect(listed.request.params.get('section')).toBe('Бетоны');
+    const row = (id: string, title: string, status = 'indexed') => ({ id, designation: 'СП ' + id, title, section: 'Бетоны', status });
+    listed.flush([row('1', 'Тяжёлые бетоны'), row('2', 'Лёгкие бетоны', 'scan')]);
+    await settle();
+    expect(page.querySelectorAll('.docs a').length).toBe(2);
+    const box = page.querySelector('.narrow input') as HTMLInputElement;
+    box.value = 'сп 2';
+    box.dispatchEvent(new Event('input'));
+    await settle();
+    expect([...page.querySelectorAll('.docs .name')].map((n) => n.textContent)).toEqual(['Лёгкие бетоны']);
+    expect(page.querySelector('.docs')?.textContent).toContain('скан');
+  });
+
+  it('looks for any of the words when all of them together are nowhere, and says so', async () => {
+    await open('/search?q=слой бетона');
+    const [again] = searches();
+    expect(again.request.params.get('q')).toBe('слой or бетона');
+    again.flush([hit('a', 1)]);
+    await settle();
+    expect(page.querySelectorAll('article').length).toBe(1);
+    expect(text()).toContain('есть хотя бы часть из них');
   });
 
   it('sends nothing for a box that is blank after trimming', async () => {
@@ -123,10 +150,9 @@ describe('Search page', () => {
     expect(params.get('section')).toBe('Бетоны');
   });
 
-  it('counts the places and the documents and gives the order hint', async () => {
+  it('counts the places and the documents', async () => {
     await open('/search?q=слой', { hits: [hit('a', 1), hit('a', 2), hit('b', 3)] });
     expect(page.querySelector('h1')?.textContent).toContain('3 места в 2 документах');
-    expect(text()).toContain('сначала совпадения по обозначению, потом по тексту');
   });
 
   it('shows a card per document with at most 2 hits and a link to the rest', async () => {
@@ -134,17 +160,17 @@ describe('Search page', () => {
     const cards = page.querySelectorAll('article');
     expect(cards.length).toBe(2);
     const first = cards[0];
-    expect(first.querySelector('.mono')?.textContent).toContain('СП a');
+    expect(first.querySelector('.des')?.textContent).toContain('СП a');
     expect(first.textContent).toContain('Название a');
     expect(first.querySelectorAll('.hit').length).toBe(2);
     const more = [...first.querySelectorAll('a')].find((a) => a.textContent?.includes('Ещё 2 места в документе'));
-    expect(more?.getAttribute('href')).toBe('/documents/a?q=%D1%81%D0%BB%D0%BE%D0%B9');
+    expect(more?.getAttribute('href')).toBe('/documents/a?page=3&q=%D1%81%D0%BB%D0%BE%D0%B9');
     expect(cards[1].textContent).not.toContain('Ещё');
   });
 
   it('links a hit to its page and renders the snippet as text, the hit bold', async () => {
     await open('/search?q=слой', { hits: [hit('a', 47)] });
-    const link = page.querySelector('.hit a') as HTMLAnchorElement;
+    const link = page.querySelector('a.hit') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('/documents/a?page=47&q=%D1%81%D0%BB%D0%BE%D0%B9');
     expect(link.querySelector('b')?.textContent).toBe('слой');
     expect(link.textContent).toContain('<b>');
@@ -153,31 +179,31 @@ describe('Search page', () => {
 
   it('shows the text of a snippet as it is, without spaces added around the parts', async () => {
     await open('/search?q=слой', { hits: [hit('a', 1, `слой, ${O}толщина${C} бетона`), hit('b', 1, `${O}бетон${C}ный < & x`)] });
-    const links = [...page.querySelectorAll('.hit a')].map((a) => a.textContent);
+    const links = [...page.querySelectorAll('.hit .snippet')].map((a) => a.textContent);
     expect(links).toEqual(['слой, толщина бетона', 'бетонный < & x']);
   });
 
   it('asks to narrow the query when the answer is as long as the limit', async () => {
     await open('/search?q=слой', { hits: Array.from({ length: 50 }, (_, i) => hit('d' + i, 1)) });
-    expect(text()).toContain('Показаны первые 50 мест — уточните запрос');
+    expect(text()).toContain('Это 50 самых подходящих мест.');
   });
 
   it('does not ask for that when the answer is shorter', async () => {
     await open('/search?q=слой', { hits: [hit('a', 1)] });
-    expect(text()).not.toContain('уточните запрос');
+    expect(text()).not.toContain('самых подходящих');
   });
 
   it('says so when nothing is found', async () => {
     await open('/search?q=слой');
-    expect(text()).toContain('Ничего не нашлось. Попробуйте обозначение без года или другие слова.');
+    expect(text()).toContain('Ничего не нашлось.');
   });
 
   it('lists the visible packs with their documents and picks one into the address', async () => {
     await open('/search?q=слой', { hits: [hit('a', 1)], packs: [pack('k1', 'Базовый', ['a', 'b', '!gone']), pack('k2', 'СТО', ['c'])] });
     const labels = [...page.querySelectorAll('.filters label')].map((l) => l.textContent?.replace(/\s+/g, ' ').trim());
     expect(labels).toContain('Везде');
-    expect(labels).toContain('Базовый 2');
-    expect(labels).toContain('СТО 1');
+    expect(labels).toContain('Базовый');
+    expect(labels).toContain('СТО');
     expect(page.querySelector('article .chip')?.textContent).toContain('Базовый');
     expect(page.querySelector('article')?.textContent).not.toContain('СТО');
 
@@ -219,7 +245,7 @@ describe('Search page', () => {
     });
     const hits = [hit('a', 1), hit('b', 1), hit('c', 1)];
 
-    const cards = () => [...page.querySelectorAll('article')].map((c) => c.querySelector('.mono')?.textContent?.trim());
+    const cards = () => [...page.querySelectorAll('article')].map((c) => c.querySelector('.des')?.textContent?.trim());
     const tick = async (label: string) => {
       const box = [...page.querySelectorAll('.filters label')].find((l) => l.textContent?.includes(label))?.querySelector('input') as HTMLInputElement;
       box.click();

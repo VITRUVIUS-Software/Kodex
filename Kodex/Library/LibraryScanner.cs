@@ -219,13 +219,19 @@ public sealed class LibraryScanner
         var info = new FileInfo(path);
         var size = info.Length;
         var modified = Stamp(info.LastWriteTimeUtc);
-        if (existing.Count > 0 && existing.All(d => d.Status != Document.Missing && d.Size == size && d.Modified == modified))
+        // Rows left under a garbled name are replaced for good: counted here, they would have the archive read again on every pass.
+        existing = existing.Where(d => d.Status != Document.Missing || !Archives.Garbled(d.Entry)).ToList();
+        if (existing.Count > 0 && existing.All(d => d.Status != Document.Missing && d.Size == size && d.Modified == modified && !Archives.Garbled(d.Entry)))
         {
             // The file is the same, but its sidecar or the catalogue may have been corrected since.
-            foreach (var row in existing.Where(d => !Describes(d, meta)))
+            foreach (var row in existing)
             {
-                Describe(row, meta);
-                await this.WriteAsync(row, null, cancellationToken);
+                var described = row.Entry is not null && existing.Count > 1 ? SourceMetadata.ForEntry(meta, row.Entry) : meta;
+                if (!Describes(row, described))
+                {
+                    Describe(row, described);
+                    await this.WriteAsync(row, null, cancellationToken);
+                }
             }
             this.seen.UnionWith(existing);
             this.unchanged += existing.Count;
@@ -260,18 +266,18 @@ public sealed class LibraryScanner
             return;
         }
         var extraction = format == TextExtraction.Zip
-            ? Extraction.Refused(Extraction.Unsupported, "archives inside archives are not unpacked")
+            ? Extraction.Refused(Extraction.Unsupported, (entry ?? relative).EndsWith(".docx", StringComparison.OrdinalIgnoreCase) ? "the file is damaged" : "archives inside archives are not unpacked")
             : TextExtraction.Pages(file);
         await this.SaveAsync(relative, entry, meta, sha, format, size, modified, extraction, cancellationToken);
     }
 
-    // Every file inside an archive is a document of its own with the archive's metadata. Returns why the archive cannot be unpacked, or null.
+    // Every file inside an archive is a document of its own, described by the archive (and its own name when there are several). Returns why the archive cannot be unpacked, or null.
     private async Task<string?> ScanArchiveAsync(string path, string relative, FileMetadata meta, long size, DateTimeOffset modified, CancellationToken cancellationToken)
     {
         ZipArchive archive;
         try
         {
-            archive = ZipFile.OpenRead(path);
+            archive = Archives.Open(path);
         }
         catch (InvalidDataException e)
         {
@@ -286,6 +292,7 @@ public sealed class LibraryScanner
             }
             foreach (var entry in entries)
             {
+                var described = entries.Count > 1 ? SourceMetadata.ForEntry(meta, entry.FullName) : meta;
                 // The library is read-only: an entry is read from a temporary copy. The extension helps tell HTML and XLS apart.
                 var extracted = Path.Combine(Path.GetTempPath(), $"kodex-{Id.New()}{Path.GetExtension(entry.Name)}");
                 try
@@ -296,13 +303,13 @@ public sealed class LibraryScanner
                         // The declared size can lie: stop at what it promised.
                         await input.CopyToAsync(new LimitedStream(output, entry.Length), cancellationToken);
                     }
-                    await this.ScanContentAsync(extracted, relative, entry.FullName, meta, TextExtraction.Detect(extracted), size, modified, cancellationToken);
+                    await this.ScanContentAsync(extracted, relative, entry.FullName, described, TextExtraction.Detect(extracted), size, modified, cancellationToken);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
                     // The archive's stamps, not -1: an entry that fails is tried again when the archive changes, not every scan
                     // (unpacking up to 200 MB every few minutes for one bad entry).
-                    await this.SaveAsync(relative, entry.FullName, meta, "", TextExtraction.Unknown, size, modified, Failed(e), cancellationToken);
+                    await this.SaveAsync(relative, entry.FullName, described, "", TextExtraction.Unknown, size, modified, Failed(e), cancellationToken);
                 }
                 finally
                 {

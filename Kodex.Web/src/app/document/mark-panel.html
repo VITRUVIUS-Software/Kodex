@@ -9,10 +9,10 @@
   <p class="bad" role="alert">{{ problem() }}</p>
 }
 
-@if (draft(); as quote) {
-  <form class="draft" (submit)="$event.preventDefault(); add(quote)">
-    <h3 class="caps">Новая пометка · стр. {{ page() }}</h3>
-    <p class="said">{{ quote }}</p>
+@if (draft(); as d) {
+  <form class="draft" (submit)="$event.preventDefault(); add(d)">
+    <h3 class="caps">Новая пометка · стр. {{ d.page }}</h3>
+    <p class="said">{{ d.quote }}</p>
     <textarea rows="3" placeholder="Заметка, если нужна" aria-label="Заметка" maxlength="4000" [value]="note()" (input)="note.set($any($event.target).value)"></textarea>
     <h3 class="caps">Кто видит</h3>
     <kdx-share-picker [(value)]="share" />
@@ -26,6 +26,11 @@
 @for (m of shown(); track m.id) {
   <kdx-mark-card [mark]="m" [page]="page()" [missing]="missing().has(m.id)" (changed)="changed.emit()" />
 } @empty {
-  <p class="none">Пометок нет.</p>
+  @if (tab() === 'others') {
+    <p class="none">Здесь появятся пометки коллег, которыми они поделились.</p>
+  } @else {
+    <p class="none">{{ tab() === 'page' ? 'На этой странице пометок нет.' : 'В этом документе ваших пометок нет.' }}</p>
+    <p class="none">{{ selectable() ? 'Выделите мышью нужный текст — появятся кнопки «Пометить» и «Копировать с цитатой».' : 'Пометить можно только текст, а в этом файле Kodex его не видит.' }}</p>
+  }
 }
 

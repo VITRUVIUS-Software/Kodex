@@ -2,10 +2,12 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, distinctUntilChanged, map, of, switchMap, tap } from 'rxjs';
-import { Api, Hit, Pack, Section } from '../api';
+import { Api, Hit, ListedDocument, Pack, Section } from '../api';
 import { errorText } from '../errors';
 import { plural } from '../plural';
+import { RecentDocuments } from '../recent';
 import { Session } from '../session';
+import { sectionName } from './sections';
 import { groupHits, snippetParts } from './snippet';
 
 /** Hits shown per card; the rest is one click away in the document. */
@@ -14,6 +16,7 @@ const PER_CARD = 2;
 export const LAST_SEARCH = 'kodex.search';
 /** Hits asked for: the most the API gives. */
 const LIMIT = 50;
+const EXAMPLES = ['СП РК EN 1992-1-1', '2.04-01', 'защитный слой бетона', 'ширина эвакуационного выхода'];
 
 @Component({
   selector: 'kdx-search',
@@ -26,6 +29,10 @@ export class Search {
   private readonly router = inject(Router);
   protected readonly session = inject(Session);
 
+  protected readonly recent = inject(RecentDocuments).list;
+  protected readonly EXAMPLES = EXAMPLES;
+  protected readonly sectionName = sectionName;
+
   protected readonly q = signal('');
   protected readonly pack = signal<string | null>(null);
   protected readonly section = signal<string | null>(null);
@@ -35,11 +42,30 @@ export class Search {
   protected readonly loading = signal(false);
   protected readonly problem = signal('');
   protected readonly packs = signal<Pack[]>([]);
-  protected readonly sections = signal<Section[]>([]);
+  private readonly counted = signal<Section[]>([]);
+  /** The largest first; a section with no name is the top of the library, which the API cannot be asked for. */
+  protected readonly sections = computed(() =>
+    this.counted().filter((s) => s.section).sort((a, b) => b.count - a.count).map((s) => ({ ...s, ...sectionName(s.section) })),
+  );
+
+  /** Nothing asked: the start page. A section without a query is its list of documents. */
+  protected readonly home = computed(() => !this.q().trim() && !this.section());
+  protected readonly listing = computed(() => !this.q().trim() && !!this.section());
+  protected readonly documents = signal<ListedDocument[] | null>(null);
+  protected readonly narrow = signal('');
+  protected readonly listed = computed(() => {
+    const words = this.narrow().toLowerCase().split(/\s+/).filter(Boolean);
+    return (this.documents() ?? []).filter((d) => {
+      const name = `${d.designation ?? ''} ${d.title}`.toLowerCase();
+      return words.every((w) => name.includes(w));
+    });
+  });
+  /** The hits have only some of the words: all of them together were nowhere. */
+  protected readonly loose = signal(false);
 
   protected readonly onlyMarked = signal(false);
   protected readonly onlyFavorite = signal(false);
-  private readonly markedIds = signal(new Set<string>());
+  protected readonly markedIds = signal(new Set<string>());
   protected readonly favoriteIds = signal(new Set<string>());
 
   protected readonly PER_CARD = PER_CARD;
@@ -75,9 +101,16 @@ export class Search {
         }),
         switchMap((p) => {
           const q = (p.get('q') ?? '').trim();
+          this.loose.set(false);
+          this.loading.set(false);
           if (!q) return of(null);
           this.loading.set(true);
-          return this.api.search(q, { limit: LIMIT, pack: p.get('pack') ?? undefined, section: p.get('section') ?? undefined }).pipe(
+          const options = { limit: LIMIT, pack: p.get('pack') ?? undefined, section: p.get('section') ?? undefined };
+          return this.api.searchAny(q, options).pipe(
+            map(({ hits, loose }) => {
+              this.loose.set(loose);
+              return hits;
+            }),
             catchError((e) => {
               this.problem.set(errorText(e));
               return of(null);
@@ -93,13 +126,35 @@ export class Search {
 
     params
       .pipe(
-        map((p) => p.get('pack') ?? undefined),
-        distinctUntilChanged(),
-        switchMap((pack) => this.api.sections(pack).pipe(catchError(() => of([] as Section[])))),
+        map((p) => ({ q: (p.get('q') ?? '').trim(), pack: p.get('pack') ?? undefined })),
+        distinctUntilChanged((a, b) => a.q === b.q && a.pack === b.pack),
+        switchMap((options) => this.api.sectionsAny(options).pipe(catchError(() => of([] as Section[])))),
         takeUntilDestroyed(),
       )
-      // A section with no name is the top of the library; the API cannot be asked for it, so it is not offered.
-      .subscribe((sections) => this.sections.set(sections.filter((s) => s.section)));
+      .subscribe((sections) => this.counted.set(sections));
+
+    params
+      .pipe(
+        map((p) => ((p.get('q') ?? '').trim() ? null : p.get('section'))),
+        distinctUntilChanged(),
+        tap(() => {
+          this.documents.set(null);
+          this.narrow.set('');
+        }),
+        switchMap((section) => {
+          if (!section) return of(null);
+          this.loading.set(true);
+          return this.api.documents(section).pipe(
+            catchError((e) => {
+              this.problem.set(errorText(e));
+              return of(null);
+            }),
+            tap(() => this.loading.set(false)),
+          );
+        }),
+        takeUntilDestroyed(),
+      )
+      .subscribe((documents) => this.documents.set(documents));
 
     this.api.packs().pipe(takeUntilDestroyed()).subscribe({ next: (p) => this.packs.set(p), error: () => undefined });
 
@@ -115,9 +170,9 @@ export class Search {
     }
   }
 
-  /** Search finds indexed documents only, so only they count. */
-  protected indexed(p: Pack): number {
-    return p.documents.filter((d) => d.status === 'indexed').length;
+  protected find(q: string): void {
+    q = q.trim();
+    if (q) void this.router.navigate(['/search'], { queryParams: { q } });
   }
 
   protected packsOf(documentId: string): Pack[] {

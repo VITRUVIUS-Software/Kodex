@@ -80,7 +80,7 @@ public sealed class ExtractionTests : IDisposable
 
         Assert.Equal("CП РК 2.02-101-2022", meta.Designation);
         Assert.Equal(Designations.Key("сп рк 2.02-101-2022"), Designations.Key(meta.Designation!));
-        Assert.Equal("ПОЖАРНАЯ БЕЗОПАСНОСТЬ ЗДАНИЙ", meta.Title);
+        Assert.Equal("Пожарная безопасность зданий", meta.Title);
         Assert.Equal("Свод правил Республики Казахстан (СП РК)", meta.Section);
         Assert.Equal("https://example.test/7", meta.SourceUrl);
         Assert.False(meta.Skipped);

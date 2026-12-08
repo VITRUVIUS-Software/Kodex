@@ -99,7 +99,7 @@ public sealed partial class SourceMetadata
                 {
                     var designation = Designations.Parse(row.Code) ?? Designations.Parse(row.Title) ?? Designations.Parse(TitleFromName(stem));
                     var title = row.Title != "" ? row.Title : Rest(TitleFromName(stem), designation);
-                    return new FileMetadata(designation, title, name, entry.Url);
+                    return new FileMetadata(designation, Titles.Readable(title, designation), name, entry.Url);
                 }
             }
         }
@@ -111,7 +111,26 @@ public sealed partial class SourceMetadata
         var named = TitleFromName(stem);
         var sidecar = this.ReadSidecar(path, stem);
         var found = sidecar?.Designation ?? Designations.Parse(named);
-        return new FileMetadata(found, sidecar?.Title ?? Rest(named, found), sidecar?.Section ?? section, null);
+        return new FileMetadata(found, sidecar?.Title ?? Titles.Readable(Rest(named, found), found), sidecar?.Section ?? section, null);
+    }
+
+    /// <summary>
+    /// A file of an archive with several: the archive's title alone would make them all look the same in a list.
+    /// Under a designation the file's name is added to the title, otherwise it is the title.
+    /// </summary>
+    public static FileMetadata ForEntry(FileMetadata archive, string entry)
+    {
+        var name = Path.GetFileNameWithoutExtension(entry.Replace('\\', '/').Split('/')[^1]).Replace('_', ' ').Trim();
+        if (name == "")
+        {
+            return archive;
+        }
+        if (archive.Designation is not null)
+        {
+            return archive with { Title = $"{archive.Title} ({name})" };
+        }
+        var designation = Designations.Parse(name);
+        return archive with { Designation = designation, Title = Titles.Readable(Rest(name, designation), designation) };
     }
 
     // "ГОСТ 26633-2015 Бетоны тяжёлые" -> "Бетоны тяжёлые": the title is what follows the designation, as in the catalogue,

@@ -1,21 +1,28 @@
-import { Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { DomSanitizer } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MenuItem } from 'primeng/api';
 import { Menu } from 'primeng/menu';
-import { EMPTY, Observable, Subject, catchError, combineLatest, distinctUntilChanged, exhaustMap, filter, map, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
+import { Observable, Subject, catchError, combineLatest, distinctUntilChanged, filter, map, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
 import { Api, Hit, Mark, NormDocument, Pack, Page } from '../api';
 import { copyText } from '../clipboard';
-import { errorText } from '../errors';
+import { codeText, errorText } from '../errors';
+import { RecentDocuments } from '../recent';
 import { LAST_SEARCH } from '../search/search';
-import { snippetParts } from '../search/snippet';
+import { nearHit, snippetParts } from '../search/snippet';
 import { Session } from '../session';
-import { MarkPanel } from './mark-panel';
+import { Draft, MarkPanel } from './mark-panel';
 import { markRanges, missingMarks } from './marks';
+import { PdfView } from './pdf-view';
 
 /** The longest quote a mark takes (docs/API.md). */
 const QUOTE_MAX = 2000;
+
+/** A selection inside one page's text; `page` is null when it runs over several: such a quote can be copied, not marked. */
+interface Selected { quote: string; page: number | null; from: number; top: number; left: number }
+
+/** The toolbar's size, to keep it inside the window. */
+const TOOLS = { width: 420, height: 44 };
 
 const formats: Record<NormDocument['format'], string> = {
   pdf: 'PDF', docx: 'DOCX', doc: 'DOC', html: 'HTML', zip: 'ZIP', rar: 'RAR', unknown: 'неизвестный',
@@ -23,15 +30,14 @@ const formats: Record<NormDocument['format'], string> = {
 
 @Component({
   selector: 'kdx-document',
-  imports: [RouterLink, Menu, MarkPanel],
+  imports: [RouterLink, Menu, MarkPanel, PdfView],
   templateUrl: './document.html',
   styleUrl: './document.scss',
-  host: { '(document:mouseup)': 'pick()', '(document:keyup)': 'pick()' },
+  host: { '(document:mouseup)': 'pick()', '(document:keyup)': 'pick()', '(window:resize)': 'pick()' },
 })
 export class DocumentPage {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
-  private readonly sanitizer = inject(DomSanitizer);
   protected readonly session = inject(Session);
 
   protected readonly back = this.router.parseUrl(sessionStorage.getItem(LAST_SEARCH) ?? '/search');
@@ -52,33 +58,41 @@ export class DocumentPage {
   protected readonly pageProblem = signal('');
 
   /** The selected quote and where its toolbar stands; null when nothing is selected in the page text. */
-  protected readonly selection = signal<{ quote: string; top: number; left: number } | null>(null);
-  /** The quote of a new mark with a note, being written in the panel. */
-  protected readonly draft = signal<string | null>(null);
+  protected readonly selection = signal<Selected | null>(null);
+  /** A new mark with a note, being written in the panel; it keeps its page while the reader moves on. */
+  protected readonly draft = signal<Draft | null>(null);
   protected readonly QUOTE_MAX = QUOTE_MAX;
 
   private readonly view = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((p) => p.get('view'))));
-  /** The browser can show the file itself: a PDF, and the browser has a viewer (phones often have none). */
-  protected readonly viewable = computed(() => this.doc()?.format === 'pdf' && navigator.pdfViewerEnabled !== false);
-  /** The file is on screen, not its text. A scan has no text, so it is always the file. */
-  protected readonly original = computed(() => this.viewable() && (this.view() === 'original' || this.doc()?.status === 'scan'));
-  /** The blob URL of the file; kept until the next document, so going between text and original loads it once. */
-  private readonly file = signal<string | null>(null);
+  protected readonly viewable = computed(() => this.doc()?.format === 'pdf');
+  /** The pages of the file are on screen, not its stored text: formulas, tables and drawings are only there. */
+  protected readonly original = computed(() => this.viewable() && (this.view() !== 'text' || this.doc()?.status !== 'indexed'));
+  /** The pages the open PDF has; 0 until it is open. */
+  protected readonly filePages = signal(0);
+  protected readonly fileProgress = signal(0);
   protected readonly fileProblem = signal('');
-  /** Opened without the viewer's thumbnails, to the width of the column. One frame per page: a new frame opens at its page and, unlike a changed `src`, leaves the browser's history alone. */
-  protected readonly frames = computed(() => {
-    const file = this.file();
-    return file ? [{ n: this.n(), src: this.sanitizer.bypassSecurityTrustResourceUrl(`${file}#page=${this.n()}&navpanes=0&pagemode=none&view=FitH`) }] : [];
+  /** The pages to turn: a scan has no stored ones, only the file knows. */
+  protected readonly pages = computed(() => this.doc()?.pageCount || this.filePages());
+  private readonly missingInFile = signal<ReadonlySet<string>>(new Set());
+  /** The words the search matched, by page: the same ones are coloured on the page. */
+  protected readonly foundWords = computed(() => {
+    const words = new Map<number, string[]>();
+    for (const h of this.found() ?? []) {
+      const hit = snippetParts(h.snippet).filter((p) => p.hit).map((p) => p.text.trim()).filter(Boolean);
+      words.set(h.page, [...new Set([...(words.get(h.page) ?? []), ...hit])]);
+    }
+    return words;
   });
 
+  private readonly pdfView = viewChild(PdfView);
   private readonly textBox = viewChild<ElementRef<HTMLElement>>('text');
   private readonly reload = new Subject<void>();
 
-  protected readonly snippetParts = snippetParts;
+  protected readonly nearHit = nearHit;
   protected readonly format = computed(() => {
     const d = this.doc();
     if (!d) return '';
-    return formats[d.format] + (d.status === 'scan' ? ', скан' : d.format === 'pdf' && d.status === 'indexed' ? ', текстовый слой' : '');
+    return formats[d.format] + (d.status === 'scan' ? ', скан' : '');
   });
   protected readonly sourceHost = computed(() => {
     const url = this.doc()?.sourceUrl;
@@ -107,9 +121,18 @@ export class DocumentPage {
   protected readonly segments = computed(() =>
     markRanges(this.page()?.text ?? '', this.pageMarks()).map((s) => ({ ...s, mine: s.marks.some((m) => m.mine) })),
   );
-  protected readonly missing = computed(() => new Set(missingMarks(this.page()?.text ?? '', this.pageMarks()).map((m) => m.id)));
+  protected readonly missing = computed(() =>
+    this.original() ? this.missingInFile() : new Set(missingMarks(this.page()?.text ?? '', this.pageMarks()).map((m) => m.id)),
+  );
 
   constructor() {
+    const recent = inject(RecentDocuments);
+    effect(() => {
+      const d = this.doc();
+      const page = this.n();
+      if (d) untracked(() => recent.add({ id: d.id, designation: d.designation, title: d.title, page }));
+    });
+
     const route = inject(ActivatedRoute);
     const id$ = route.paramMap.pipe(map((p) => p.get('id') ?? ''), distinctUntilChanged());
     const query = route.queryParamMap;
@@ -125,6 +148,11 @@ export class DocumentPage {
         this.problem.set('');
         this.doc.set(null);
         this.page.set(null);
+        this.draft.set(null);
+        this.filePages.set(0);
+        this.fileProgress.set(0);
+        this.fileProblem.set('');
+        this.missingInFile.set(new Set());
       }),
       switchMap((id) =>
         this.api.document(id).pipe(
@@ -139,31 +167,6 @@ export class DocumentPage {
     );
     loaded$.pipe(takeUntilDestroyed()).subscribe(({ d }) => this.doc.set(d));
 
-    const shown$ = toObservable(computed(() => (this.original() ? this.doc()!.id : null)));
-    loaded$
-      .pipe(
-        tap(() => this.dropFile()),
-        // Asked for once the original is opened; opening it again after a failure tries again.
-        switchMap(({ id }) =>
-          shown$.pipe(
-            filter((shown) => shown === id && !this.file()),
-            tap(() => this.fileProblem.set('')),
-            exhaustMap(() =>
-              this.api.file(id).pipe(
-                catchError((e) => {
-                  this.fileProblem.set(errorText(e));
-                  return EMPTY;
-                }),
-              ),
-            ),
-          ),
-        ),
-        takeUntilDestroyed(),
-      )
-      // Always as a PDF: a blob of this origin shown as HTML could run scripts with the reader's key.
-      .subscribe((blob) => this.file.set(URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))));
-    inject(DestroyRef).onDestroy(() => this.dropFile());
-
     // The query of a new address arrives before its id: until its document is loaded, the one held is the previous document's.
     const current = (id: string) => id === route.snapshot.paramMap.get('id');
 
@@ -176,24 +179,23 @@ export class DocumentPage {
         if (String(page) !== raw) void this.router.navigate([], { queryParams: { page }, queryParamsHandling: 'merge', replaceUrl: true });
       });
 
-    combineLatest([loaded$, n$])
+    // The stored text of a page is asked for only when it is what is shown.
+    combineLatest([loaded$, n$, query.pipe(map((p) => p.get('view') === 'text'), distinctUntilChanged())])
       .pipe(
         filter(([l]) => current(l.id)),
         // Never ask for a page the document does not have; the address is put right above.
-        map(([{ d }, n]) => [d, d?.status === 'indexed' && d.pageCount ? Math.min(n, d.pageCount) : n] as const),
-        distinctUntilChanged((a, b) => a[0] === b[0] && a[1] === b[1]),
+        map(([{ d }, n, text]) => [d, d?.status === 'indexed' && d.pageCount ? Math.min(n, d.pageCount) : n, text] as const),
+        distinctUntilChanged((a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]),
         tap(([, n]) => {
           this.n.set(n);
           // The old text goes at once: while the new page loads nothing of the old one can be selected and marked under the new number.
           this.page.set(null);
           this.pageProblem.set('');
-          this.selection.set(null);
-          // A quote belongs to its page: a half-written mark does not move with the reader.
-          this.draft.set(null);
+          if (!this.original()) this.selection.set(null);
         }),
         // A scan or an unsupported file has no pages to ask for.
-        switchMap(([d, n]) =>
-          d?.status !== 'indexed'
+        switchMap(([d, n, text]) =>
+          d?.status !== 'indexed' || (d.format === 'pdf' && !text)
             ? of(null)
             : this.api.page(d.id, n).pipe(
                 catchError((e) => {
@@ -209,7 +211,7 @@ export class DocumentPage {
     combineLatest([id$, query.pipe(map((p) => (p.get('q') ?? '').trim()), distinctUntilChanged())])
       .pipe(
         tap(([, q]) => this.find.set(q)),
-        switchMap(([id, q]) => (q ? this.api.search(q, { limit: 50, document: id }).pipe(catchError(() => of([]))) : of(null))),
+        switchMap(([id, q]) => (q ? this.api.searchAny(q, { limit: 50, document: id }).pipe(map(({ hits }) => hits.sort((a, b) => a.page - b.page)), catchError(() => of([]))) : of(null))),
         takeUntilDestroyed(),
       )
       .subscribe((hits) => this.found.set(hits));
@@ -232,15 +234,37 @@ export class DocumentPage {
   }
 
   protected go(n: number, box?: HTMLInputElement): void {
-    const last = Math.max(1, this.doc()?.pageCount ?? 1);
-    n = Math.min(last, Math.max(1, Math.trunc(n) || 1));
+    n = Math.min(Math.max(1, this.pages()), Math.max(1, Math.trunc(n) || 1));
     if (box) box.value = String(n);
+    // A place found on the page that is on screen already is still scrolled to.
+    if (n === this.n()) this.pdfView()?.show(n);
     void this.router.navigate([], { queryParams: { page: n }, queryParamsHandling: 'merge' });
+  }
+
+  /** The reader scrolled to another page: the address follows, without a step in the history for each. */
+  protected scrolledTo(n: number): void {
+    void this.router.navigate([], { queryParams: { page: n }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
+  protected zoom(step: 1 | -1 | 0): void {
+    this.pdfView()?.zoom(step);
   }
 
   protected show(view: 'text' | 'original'): void {
     this.unselect();
-    void this.router.navigate([], { queryParams: { view: view === 'original' ? view : null }, queryParamsHandling: 'merge', replaceUrl: true });
+    this.fileProblem.set('');
+    void this.router.navigate([], { queryParams: { view: view === 'text' ? view : null }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
+  protected fileFailed(e: unknown): void {
+    const status = (e as { status?: number } | null)?.status;
+    // pdf.js asks for the file itself, past the interceptor: an ordinary request lets it handle a key that stopped working.
+    if (status === 401 || status === 403) this.api.document(this.doc()!.id).subscribe({ error: () => undefined });
+    this.fileProblem.set(status === 404 ? codeText('file-missing')! : 'Не удалось открыть файл. Скачайте его или попробуйте ещё раз.');
+  }
+
+  protected fileMissing(ids: ReadonlySet<string>): void {
+    this.missingInFile.set(ids);
   }
 
   protected search(q: string): void {
@@ -261,40 +285,50 @@ export class DocumentPage {
     this.act(on ? this.api.removeFavorite(d.id) : this.api.addFavorite(d.id), () => this.favorite.set(!on));
   }
 
-  /** Takes the quote from a selection inside the page text; any other selection hides the toolbar. */
+  /** Takes the quote from a selection inside a page's text; any other selection hides the toolbar. */
   protected pick(): void {
-    const box = this.textBox()?.nativeElement;
     const s = window.getSelection();
-    const inside = box && s && !s.isCollapsed && box.contains(s.anchorNode) && box.contains(s.focusNode);
-    const quote = inside && this.session.signedIn() ? s.toString().trim() : '';
-    if (!quote) {
-      this.selection.set(null);
+    const start = s && !s.isCollapsed ? this.pageAt(s.anchorNode) : null;
+    const end = start && this.pageAt(s!.focusNode);
+    // One line: the line ends of a PDF are where its paper ended, and a quote goes into a letter.
+    const quote = end ? s!.toString().replace(/\s+/g, ' ').trim() : '';
+    if (!start || !end || !quote) {
+      if (this.selection()) this.selection.set(null);
       return;
     }
-    // Under the selection, within the sheet; jsdom has no layout, hence the guard.
+    // Under the selection, inside the window (a whole selected page ends below it); jsdom has no layout, hence the guard.
     const rect = s!.getRangeAt(0).getBoundingClientRect?.();
-    const sheet = box!.parentElement!.getBoundingClientRect();
-    this.selection.set({ quote, top: rect ? rect.bottom - sheet.top + 8 : 0, left: rect ? Math.max(0, rect.left - sheet.left) : 0 });
+    const top = rect ? Math.max(0, Math.min(rect.bottom + 8, window.innerHeight - TOOLS.height - 8)) : 0;
+    const left = rect ? Math.max(8, Math.min(rect.left, window.innerWidth - TOOLS.width - 8)) : 0;
+    this.selection.set({ quote, page: start === end ? start : null, from: Math.min(start, end), top, left });
   }
 
-  protected mark(quote: string): void {
-    const p = this.page();
-    if (!p) return;
-    this.act(this.api.addMark({ documentId: p.documentId, page: p.page, quote, visibility: 'private' }), () => {
+  /** The page whose text holds the node: a page of the PDF, or the one stored page on screen. */
+  private pageAt(node: Node | null): number | null {
+    const at = node instanceof Element ? node : (node?.parentElement ?? null);
+    if (this.textBox()?.nativeElement.contains(at)) return this.page()?.page ?? null;
+    return Number(at?.closest('kdx-pdf-view .textLayer')?.closest<HTMLElement>('.page')?.dataset['pageNumber']) || null;
+  }
+
+  protected mark(sel: Selected): void {
+    const d = this.doc();
+    if (!d || !sel.page) return;
+    this.act(this.api.addMark({ documentId: d.id, page: sel.page, quote: sel.quote, visibility: 'private' }), () => {
       this.unselect();
       this.reload.next();
+      this.notice.set('Пометка сохранена');
     });
   }
 
-  protected withNote(quote: string): void {
-    this.draft.set(quote);
+  protected withNote(sel: Selected): void {
+    if (sel.page) this.draft.set({ quote: sel.quote, page: sel.page });
     this.unselect();
   }
 
-  protected async copy(quote: string): Promise<void> {
+  protected async copy(sel: Selected): Promise<void> {
     const d = this.doc();
     this.say('');
-    if (await copyText(`«${quote}» (${d?.designation ?? d?.title}, стр. ${this.page()?.page})`)) {
+    if (await copyText(`«${sel.quote}» (${d?.designation ?? d?.title}, стр. ${sel.from})`)) {
       this.unselect();
       this.notice.set('Скопировано');
     } else this.problem.set('Не удалось скопировать — выделите и скопируйте вручную');
@@ -313,13 +347,6 @@ export class DocumentPage {
   private say(notice: string): void {
     this.problem.set('');
     this.notice.set(notice);
-  }
-
-  private dropFile(): void {
-    const file = this.file();
-    if (file) URL.revokeObjectURL(file);
-    this.file.set(null);
-    this.fileProblem.set('');
   }
 
   private unselect(): void {

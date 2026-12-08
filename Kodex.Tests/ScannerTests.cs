@@ -145,6 +145,34 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         Assert.All(documents, d => Assert.Equal("pack.zip", d.Path));
         Assert.Equal(["pdf", "docx"], documents.Select(d => d.Format));
         Assert.All(documents, d => Assert.Equal("indexed", d.Status));
+        // Not "pack" twice: each is told apart by its own name, also when the next scan finds nothing changed.
+        Assert.Equal(["a", "b"], documents.Select(d => d.Title));
+        Assert.Equal(2, (await this.ScanAsync()).Unchanged);
+        Assert.Equal(["a", "b"], (await this.DocumentsAsync()).Select(d => d.Title));
+    }
+
+    [Fact]
+    public async Task Russian_names_in_a_zip_packed_by_windows_are_read()
+    {
+        var oem = System.Text.CodePagesEncodingProvider.Instance.GetEncoding(866)!;
+        this.folder.AddUnlisted("pack.zip", LibraryFolder.Zip(oem, ("Нормы/СП РК 1.01-1-2077 Первый.pdf", LibraryFolder.Pdf("Text of the first norm")), ("Нормы/МСН 1.01-2-2077.pdf", LibraryFolder.Pdf("Text of the second norm"))));
+
+        await this.ScanAsync();
+
+        var documents = await this.DocumentsAsync();
+        Assert.Equal(["Нормы/МСН 1.01-2-2077.pdf", "Нормы/СП РК 1.01-1-2077 Первый.pdf"], documents.Select(d => d.Entry!).Order(StringComparer.Ordinal));
+        Assert.Equal("СП РК 1.01-1-2077", documents.Single(d => d.Title == "Первый").Designation);
+    }
+
+    [Fact]
+    public async Task A_cut_docx_in_a_zip_is_called_damaged_not_an_archive()
+    {
+        var cut = LibraryFolder.Zip(("word/document.xml", new byte[500]))[..^30];
+        this.folder.AddUnlisted("pack.zip", LibraryFolder.Zip(("СП РК 1.01-1-2077.docx", cut), ("inner.zip", LibraryFolder.Zip(("a.txt", new byte[5])))));
+
+        await this.ScanAsync();
+
+        Assert.Equal(["archives inside archives are not unpacked", "the file is damaged"], (await this.DocumentsAsync()).Select(d => d.Reason!).Order(StringComparer.Ordinal));
     }
 
     [Fact]

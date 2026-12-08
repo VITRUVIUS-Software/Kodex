@@ -6,6 +6,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { Favorite, Hit, Info, Mark, Me, NormDocument, Pack, Page } from '../api';
 import { Session, authInterceptor } from '../session';
 import { DocumentPage } from './document';
+import { PDFJS } from './pdf-view';
 
 const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: true, sso: false };
 const me: Me = { id: 'p1', name: 'Асанов Серик', admin: false };
@@ -14,7 +15,7 @@ const TEXT = '6.1 Изгиб < 2 & 3\n  напряжения в сжатом б�
 
 const doc = (change: Partial<NormDocument> = {}): NormDocument => ({
   id: 'd1', designation: 'СП РК EN 1992', title: 'Проектирование конструкций', section: 'Строительные конструкции',
-  sourceUrl: 'https://egfntd.kz/d/1', fileName: 'sp.pdf', entry: null, format: 'pdf', status: 'indexed', reason: null, pageCount: 225, ...change,
+  sourceUrl: 'https://egfntd.kz/d/1', fileName: 'sp.pdf', entry: null, format: 'docx', status: 'indexed', reason: null, pageCount: 225, ...change,
 });
 
 const mark = (id: string, change: Partial<Mark> = {}): Mark => ({
@@ -36,8 +37,51 @@ interface State {
   packs: Pack[];
   favorites: Favorite[];
   hits: Hit[];
-  fileGone?: boolean;
 }
+
+/** pdf.js as far as the page uses it: «draws» every page at once with the text it is given. */
+const opened: { url: string; headers: Record<string, string> }[] = [];
+let fileError: unknown = null;
+let pdfPages: string[] = [];
+let shownPage = 0;
+let bus: Record<string, (e: unknown) => void> = {};
+const pdfjs = {
+  lib: {
+    getDocument: ({ url, httpHeaders }: { url: string; httpHeaders: Record<string, string> }) => {
+      opened.push({ url, headers: httpHeaders });
+      return { promise: fileError ? Promise.reject(fileError) : Promise.resolve({ numPages: pdfPages.length }), destroy: () => Promise.resolve() };
+    },
+  },
+  viewer: {
+    LinkTarget: { BLANK: 2 },
+    EventBus: class { on(name: string, f: (e: unknown) => void) { bus[name] = f; } },
+    PDFLinkService: class { setViewer() {} setDocument() {} },
+    PDFViewer: class {
+      currentScaleValue = '';
+      container: HTMLElement;
+      linkService: unknown;
+      constructor(o: { container: HTMLElement; linkService: unknown }) {
+        this.container = o.container;
+        this.linkService = o.linkService;
+      }
+      setDocument(d: unknown) {
+        const box = this.container.querySelector('.pdfViewer')!;
+        box.replaceChildren();
+        if (!d) return;
+        pdfPages.forEach((text, i) => {
+          const page = document.createElement('div');
+          page.className = 'page';
+          page.dataset['pageNumber'] = String(i + 1);
+          page.innerHTML = '<div class="textLayer"><span></span></div>';
+          page.querySelector('span')!.textContent = text;
+          box.append(page);
+        });
+        bus['pagesinit']({});
+      }
+      scrollPageIntoView({ pageNumber }: { pageNumber: number }) { shownPage = pageNumber; }
+    },
+  },
+} as never;
 
 describe('Document page', () => {
   let http: HttpTestingController;
@@ -57,6 +101,7 @@ describe('Document page', () => {
       providers: [
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
+        { provide: PDFJS, useValue: async () => pdfjs },
         provideRouter([{ path: 'documents/:id', component: DocumentPage }, { path: 'search', children: [] }, { path: 'packs/:id', children: [] }]),
       ],
     });
@@ -85,11 +130,7 @@ describe('Document page', () => {
     else if (url === '/api/packs') r.flush(state.packs);
     else if (url === '/api/favorites') r.flush(state.favorites);
     else if (url === '/api/norms/search') r.flush(state.hits);
-    else if (url.endsWith('/file')) {
-      if (state.fileGone) r.flush(Object.assign(new Blob(), { text: async () => '{"detail":"file-missing"}' }), { // jsdom's Blob has no text()
-        status: 404, statusText: '' });
-      else r.flush(new Blob(['%PDF'], { type: 'text/html' }));
-    } else if (url === '/api/people') r.flush([{ id: 'p2', name: 'Ержанов Т.' }]);
+    else if (url === '/api/people') r.flush([{ id: 'p2', name: 'Ержанов Т.' }]);
     else throw new Error('unexpected ' + url);
   }
 
@@ -265,66 +306,90 @@ describe('Document page', () => {
     });
   });
 
-  describe('the original', () => {
-    let made: Blob[];
-    const frame = () => page.querySelector('iframe');
-    const files = () => asked.filter((a) => a.endsWith('/file')).length;
+  describe('the pages of a PDF', () => {
+    const layer = (n: number) => page.querySelector(`.page[data-page-number="${n}"] .textLayer`) as HTMLElement;
 
     beforeEach(() => {
-      made = [];
-      URL.createObjectURL = vi.fn((b: Blob) => `blob:f${made.push(b)}`) as never;
-      URL.revokeObjectURL = vi.fn();
+      vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+      opened.length = 0;
+      fileError = null;
+      pdfPages = ['первая страница', 'защитный\nслой бетона', 'третья'];
+      shownPage = 0;
+      bus = {};
+      state.doc = doc({ format: 'pdf', pageCount: 3 });
     });
 
-    it('opens the PDF at the page, follows page turns, and loads the file once', async () => {
-      await open('/documents/d1?page=83');
-      expect(files()).toBe(0);
-      await click(button('Оригинал'));
-      expect(url()).toBe('/documents/d1?page=83&view=original');
-      expect(frame()!.getAttribute('src')).toContain('blob:f1#page=83&');
-      expect(made[0].type).toBe('application/pdf');
-      expect(body()).toBeNull();
+    it('come first, at the asked page and with the key; the stored text is not asked for', async () => {
+      await open('/documents/d1?page=2');
+      expect(opened).toEqual([{ url: '/api/norms/documents/d1/file', headers: { Authorization: 'Bearer kdx_abc' } }]);
+      expect(shownPage).toBe(2);
+      expect(asked.some((a) => a.includes('/pages/'))).toBe(false);
       await click(button('Следующая страница'));
-      expect(frame()!.getAttribute('src')).toContain('blob:f1#page=84&');
+      expect(shownPage).toBe(3);
+      expect(opened.length).toBe(1);
+    });
+
+    it('give way to the text, which says what it lacks', async () => {
+      await open('/documents/d1?page=2');
       await click(button('Текст'));
-      expect(frame()).toBeNull();
+      expect(url()).toBe('/documents/d1?page=2&view=text');
       expect(body().textContent).toBe(TEXT);
-      await click(button('Оригинал'));
-      expect(frame()).toBeTruthy();
-      expect(files()).toBe(1);
+      expect(text()).toContain('Здесь только текст.');
+      await click(button('Страницы'));
+      expect(url()).toBe('/documents/d1?page=2');
+      expect(layer(2)).toBeTruthy();
     });
 
-    it('shows a scanned PDF at once, with nothing to switch', async () => {
-      state.doc = doc({ status: 'scan', pageCount: 0 });
-      await open('/documents/d1');
-      expect(frame()!.getAttribute('src')).toContain('blob:f1#page=1&');
-      expect(button('Оригинал')).toBeUndefined();
-    });
-
-    it('lets go of the file with its document', async () => {
-      await open('/documents/d1?view=original');
-      await harness.navigateByUrl('/documents/d2');
+    it('move the address when scrolled, and are not pulled back by it', async () => {
+      await open('/documents/d1?page=1');
+      shownPage = 0;
+      bus['pagechanging']({ pageNumber: 2 });
+      await new Promise((r) => setTimeout(r, 200));
       await settle();
-      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:f1');
-      expect(frame()).toBeNull();
-      expect(files()).toBe(1);
+      expect(url()).toBe('/documents/d1?page=2');
+      expect(shownPage).toBe(0);
     });
 
-    it('says when the file does not open, and tries again when asked again', async () => {
-      state.fileGone = true;
-      await open('/documents/d1?view=original');
+    it('mark a selection under the page it is on, in one line, whatever page the address says', async () => {
+      await open('/documents/d1?page=1');
+      await selectText('защитный\nслой', layer(2));
+      await click(button('Пометить'));
+      const post = http.expectOne((r) => r.method === 'POST' && r.url === '/api/marks');
+      expect(post.request.body).toEqual({ documentId: 'd1', page: 2, quote: 'защитный слой', visibility: 'private' });
+      post.flush({ id: 'm1' });
+      await settle();
+      expect(text()).toContain('Пометка сохранена');
+    });
+
+    it('let a selection over two pages be copied, not marked', async () => {
+      await open('/documents/d1');
+      const range = document.createRange();
+      range.setStart(layer(1).querySelector('span')!.firstChild!, 0);
+      range.setEnd(layer(2).querySelector('span')!.firstChild!, 4);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      await settle();
+      expect(button('Пометить')).toBeUndefined();
+      expect(button('Копировать с цитатой')).toBeTruthy();
+    });
+
+    it('are all a scan has, with the page count of the file', async () => {
+      state.doc = doc({ format: 'pdf', status: 'scan', pageCount: 0 });
+      await open('/documents/d1');
+      expect(text()).toContain('из 3');
+      expect(button('Текст')).toBeUndefined();
+    });
+
+    it('say when the file does not open, and offer the text', async () => {
+      fileError = { status: 404 };
+      await open('/documents/d1');
       expect(text()).toContain('Файл сейчас не открывается');
-      state.fileGone = false;
-      await click(button('Текст'));
-      await click(button('Оригинал'));
-      expect(frame()).toBeTruthy();
-    });
-
-    it('is not offered for other formats', async () => {
-      state.doc = doc({ format: 'docx' });
-      await open('/documents/d1?view=original');
-      expect(button('Оригинал')).toBeUndefined();
+      await click(button('Показать текст'));
       expect(body().textContent).toBe(TEXT);
+      fileError = null;
+      await click(button('Страницы'));
+      expect(layer(1)).toBeTruthy();
     });
   });
 
@@ -336,13 +401,13 @@ describe('Document page', () => {
       expect(back?.getAttribute('href')).toBe('/search?q=%D1%81%D0%BB%D0%BE%D0%B9&pack=k1');
     });
 
-    it('shows designation, title, section, pages, source and format', async () => {
+    it('shows designation, title, section, source and format', async () => {
       await open('/documents/d1');
       const card = page.querySelector('.card') as HTMLElement;
       expect(card.querySelector('.mono')?.textContent).toContain('СП РК EN 1992');
       expect(card.querySelector('h1')?.textContent).toContain('Проектирование конструкций');
       const rows = [...card.querySelectorAll('dt')].map((dt) => `${dt.textContent?.trim()}: ${dt.nextElementSibling?.textContent?.trim()}`);
-      expect(rows).toEqual(['Раздел: Строительные конструкции', 'Страниц: 225', 'Источник: egfntd.kz', 'Формат: PDF, текстовый слой']);
+      expect(rows).toEqual(['Раздел: Строительные конструкции', 'Источник: egfntd.kz', 'Формат: DOCX']);
       expect(card.querySelector('dd a')?.getAttribute('href')).toBe('https://egfntd.kz/d/1');
     });
 
@@ -557,12 +622,12 @@ describe('Document page', () => {
       expect(page.querySelector('.draft')).toBeNull();
     });
 
-    it('drops a half-written mark when the page changes: its quote belongs to the old page', async () => {
+    it('keeps a half-written mark with its own page when the reader moves on', async () => {
       await open('/documents/d1?page=83');
       await selectText('сжатом бетоне');
       await click(button('С заметкой'));
       await click(button('Следующая страница'));
-      expect(page.querySelector('.draft')).toBeNull();
+      expect(page.querySelector('.draft')?.textContent).toContain('стр. 83');
     });
 
     it('highlights own and others’ marks differently, the text whole', async () => {
@@ -575,10 +640,10 @@ describe('Document page', () => {
   });
 
   describe('anonymous', () => {
-    it('has no toolbar, no side panel, no favourite or pack buttons, and asks for no marks', async () => {
+    it('copies but does not mark; has no side panel, no favourite or pack buttons, and asks for no marks', async () => {
       await open('/documents/d1?page=83', 'anonymous');
       await selectText('сжатом бетоне');
-      expect(page.querySelector('[role=toolbar]')).toBeNull();
+      expect([...page.querySelectorAll('[role=toolbar] button')].map((b) => b.textContent?.trim())).toEqual(['Копировать с цитатой']);
       expect(page.querySelector('kdx-mark-panel')).toBeNull();
       expect(button('В избранное')).toBeUndefined();
       expect(button('В пак')).toBeUndefined();
