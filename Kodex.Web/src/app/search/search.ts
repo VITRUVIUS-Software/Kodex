@@ -9,6 +9,7 @@ import { RecentDocuments } from '../recent';
 import { Session } from '../session';
 import { sectionName } from './sections';
 import { groupHits, snippetParts } from './snippet';
+import { ValidityTag } from '../validity';
 
 /** Hits shown per card; the rest is one click away in the document. */
 const PER_CARD = 2;
@@ -20,7 +21,7 @@ const EXAMPLES = ['СП РК EN 1992-1-1', '2.04-01', 'защитный слой
 
 @Component({
   selector: 'kdx-search',
-  imports: [RouterLink],
+  imports: [RouterLink, ValidityTag],
   templateUrl: './search.html',
   styleUrl: './search.scss',
 })

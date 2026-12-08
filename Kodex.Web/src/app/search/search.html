@@ -73,7 +73,7 @@
         @for (d of listed(); track d.id) {
           <li>
             <a [routerLink]="['/documents', d.id]">
-              <span class="des">{{ d.designation }}</span><span class="name">{{ d.title }}</span>
+              <span class="des">{{ d.designation }}</span><span class="name">{{ d.title }}<kdx-validity [validity]="d.validity" [replacedBy]="d.replacedBy" /></span>
               @if (d.status !== 'indexed') {
                 <span class="at">{{ d.status === 'scan' ? 'скан, в поиск не входит' : 'можно только скачать' }}</span>
               }
@@ -143,7 +143,7 @@
             <article>
               <div class="head">
                 <a class="title" [routerLink]="['/documents', g.documentId]" [queryParams]="{ q: q() }">
-                  @if (g.designation) {<span class="des">{{ g.designation }}</span>}{{ g.title }}
+                  @if (g.designation) {<span class="des">{{ g.designation }}</span>}{{ g.title }}<kdx-validity [validity]="g.hits[0].validity" [replacedBy]="g.hits[0].replacedBy" />
                 </a>
                 @if (session.signedIn()) {
                   <button

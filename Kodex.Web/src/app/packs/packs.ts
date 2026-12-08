@@ -11,6 +11,7 @@ import { plural } from '../plural';
 import { Session } from '../session';
 import { Share, SharePicker } from '../share-picker';
 import { AddDocument } from './add-document';
+import { ValidityTag } from '../validity';
 
 /** The sidebar groups, in the order shown. */
 const groups = [
@@ -24,7 +25,7 @@ const groupOf = (p: Pack) => (p.visibility === 'everyone' ? 3 : p.mine ? 0 : p.v
 
 @Component({
   selector: 'kdx-packs',
-  imports: [RouterLink, ConfirmPopup, Dialog, SharePicker, AddDocument],
+  imports: [RouterLink, ConfirmPopup, Dialog, SharePicker, AddDocument, ValidityTag],
   providers: [ConfirmationService],
   templateUrl: './packs.html',
   styleUrl: './packs.scss',

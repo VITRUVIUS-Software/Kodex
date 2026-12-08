@@ -12,6 +12,9 @@ export interface Info { name: string; version: string; documents: number; anonym
 export interface Me { id: string; name: string; admin: boolean; organizations?: { id: string; name: string }[] | null }
 export interface PersonRef { id: string; name: string }
 
+/** Whether a norm is in force; set by an administrator, a replaced or withdrawn one is still found. */
+export type Validity = 'in-force' | 'replaced' | 'withdrawn';
+
 export interface Hit {
   documentId: string;
   designation: string | null;
@@ -20,10 +23,12 @@ export interface Hit {
   page: number;
   /** Plain text; a hit sits between U+E000 and U+E001. Never an HTML string. */
   snippet: string;
+  validity: Validity;
+  replacedBy: string | null;
 }
 export interface Section { section: string; count: number }
 /** A row of a section's list. */
-export interface ListedDocument { id: string; designation: string | null; title: string; section: string; status: 'indexed' | 'scan' | 'unsupported' }
+export interface ListedDocument { id: string; designation: string | null; title: string; section: string; status: 'indexed' | 'scan' | 'unsupported'; validity: Validity; replacedBy: string | null }
 
 export interface NormDocument {
   id: string;
@@ -37,6 +42,12 @@ export interface NormDocument {
   status: 'indexed' | 'scan' | 'unsupported';
   reason: string | null;
   pageCount: number;
+  validity: Validity;
+  /** The designation an administrator typed; `replacedById` when that document is in the library. */
+  replacedBy: string | null;
+  replacedById: string | null;
+  validityNote: string | null;
+  validitySetAt: string | null;
 }
 
 export interface Page {
@@ -67,7 +78,7 @@ export interface Mark {
 
 export interface Favorite { documentId: string; designation: string | null; title: string; status: DocumentStatus; addedAt: string }
 
-export interface PackDocument { id: string; designation: string | null; title: string; section: string; status: DocumentStatus }
+export interface PackDocument { id: string; designation: string | null; title: string; section: string; status: DocumentStatus; validity: Validity; replacedBy: string | null }
 export interface Pack {
   id: string;
   name: string;
@@ -106,7 +117,7 @@ export interface AdminState {
     nextAt: string | null;
     last: ScanResult | null;
   };
-  counts: { indexed: number; scan: number; unsupported: number; missing: number };
+  counts: { indexed: number; scan: number; unsupported: number; missing: number; replaced: number; withdrawn: number };
   pages: number;
   databaseBytes: number;
   libraryBytes: number;
@@ -188,6 +199,10 @@ export class Api {
   }
   documents(section: string) { return this.http.get<ListedDocument[]>('/api/norms/documents', { params: query({ section }) }); }
   document(id: string) { return this.http.get<NormDocument>(`/api/norms/documents/${u(id)}`); }
+  /** Administrators only; answers the new card. */
+  setValidity(id: string, body: { validity: Validity; replacedBy?: string | null; note?: string | null }) {
+    return this.http.put<NormDocument>(`/api/norms/documents/${u(id)}/validity`, body);
+  }
   page(id: string, page: number) { return this.http.get<Page>(`/api/norms/documents/${u(id)}/pages/${page}`); }
   /** The file needs the key in a header, so it is fetched and saved, not linked. */
   downloadFile(id: string) { return this.save(`/api/norms/documents/${u(id)}/file`, 'document'); }

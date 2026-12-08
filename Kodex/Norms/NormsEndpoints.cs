@@ -21,7 +21,11 @@ public static class NormsEndpoints
         norms.MapGet("/documents/{id}", DocumentAsync);
         norms.MapGet("/documents/{id}/file", FileAsync);
         norms.MapGet("/documents/{id}/pages/{page:int}", PageAsync);
+        norms.MapPut("/documents/{id}/validity", ValidityAsync).RequireAuthorization(Person.AdminPolicy);
     }
+
+    /// <summary>What an administrator says about a document's validity; <c>replacedBy</c> only with <c>replaced</c>.</summary>
+    public sealed record ValidityInput(string? Validity, string? ReplacedBy, string? Note);
 
     // A missing document keeps its row (marks point to it) but is gone for readers.
     private static IQueryable<Document> Present(KodexDbContext database, string id) =>
@@ -32,9 +36,11 @@ public static class NormsEndpoints
     private static async Task<IResult> DocumentAsync(string id, KodexDbContext database, CancellationToken cancellationToken)
     {
         var document = await Present(database, id).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
-        return document is null
-            ? NotFound()
-            : Results.Json(new
+        return document is null ? NotFound() : Results.Json(await CardAsync(document, database, cancellationToken));
+    }
+
+    private static async Task<object> CardAsync(Document document, KodexDbContext database, CancellationToken cancellationToken) =>
+            new
             {
                 id = document.Id,
                 designation = document.Designation,
@@ -48,8 +54,64 @@ public static class NormsEndpoints
                 reason = document.Reason,
                 pageCount = document.PageCount,
                 sha256 = document.Sha256,
-            });
+                validity = document.Validity,
+                replacedBy = document.ReplacedBy,
+                replacedById = await ReplacementAsync(document, database, cancellationToken),
+                validityNote = document.ValidityNote,
+                validitySetAt = document.ValiditySetAt,
+            };
+
+    /// <summary>The document in the library whose designation is the one typed in <see cref="Document.ReplacedBy"/>, if any; a readable one first.</summary>
+    private static async Task<Id?> ReplacementAsync(Document document, KodexDbContext database, CancellationToken cancellationToken)
+    {
+        if (document.ReplacedBy is null || Designations.Key(document.ReplacedBy) is not { Length: > 0 } key)
+        {
+            return null;
+        }
+        var found = await database.Set<Document>()
+            .Where(d => d.DesignationKey == key && d.Id != document.Id && d.Status != Document.Missing)
+            .OrderBy(d => d.Status != Document.Indexed).ThenBy(d => d.Path)
+            .Select(d => (Id?)d.Id).FirstOrDefaultAsync(cancellationToken);
+        return found;
     }
+
+    private static async Task<IResult> ValidityAsync(string id, ValidityInput input, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    {
+        var validity = input.Validity?.Trim();
+        if (validity is not (Document.InForce or Document.Replaced or Document.Withdrawn))
+        {
+            return Result.Fail("validity-invalid").ToProblem();
+        }
+        var replacedBy = Text(input.ReplacedBy);
+        if (validity == Document.Replaced && replacedBy is null)
+        {
+            return Result.Fail("replaced-by-required").ToProblem();
+        }
+        if (replacedBy?.Length > Document.ReplacedByLength)
+        {
+            return Result.Fail("replaced-by-too-long").ToProblem();
+        }
+        var note = Text(input.Note);
+        if (note?.Length > Document.ValidityNoteLength)
+        {
+            return Result.Fail("note-too-long").ToProblem();
+        }
+        var document = await Present(database, id).FirstOrDefaultAsync(cancellationToken);
+        if (document is null)
+        {
+            return NotFound();
+        }
+        document.Validity = validity;
+        // In force means nothing to add: a replacement or a note left from before would only mislead.
+        document.ReplacedBy = validity == Document.Replaced ? replacedBy : null;
+        document.ValidityNote = validity == Document.InForce ? null : note;
+        document.ValiditySetBy = user.PersonId();
+        document.ValiditySetAt = DateTimeOffset.UtcNow;
+        await database.SaveChangesAsync(cancellationToken);
+        return Results.Json(await CardAsync(document, database, cancellationToken));
+    }
+
+    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static async Task<IResult> FileAsync(string id, KodexDbContext database, IConfiguration configuration, HttpContext http, CancellationToken cancellationToken)
     {

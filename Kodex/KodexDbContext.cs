@@ -30,8 +30,17 @@ public sealed class KodexDbContext : DbContext, IDataProtectionKeyContext
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<Document>(document =>
         {
-            document.ToTable("documents", t => t.HasCheckConstraint("ck_documents_status", "status in ('indexed', 'scan', 'unsupported', 'missing')"));
+            document.ToTable("documents", t =>
+            {
+                t.HasCheckConstraint("ck_documents_status", "status in ('indexed', 'scan', 'unsupported', 'missing')");
+                t.HasCheckConstraint("ck_documents_validity", "validity in ('in-force', 'replaced', 'withdrawn')");
+                t.HasCheckConstraint("ck_documents_replaced_by", "(validity = 'replaced') = (replaced_by is not null)");
+            });
             document.HasKey(d => d.Id);
+            document.Property(d => d.Validity).HasDefaultValue(Document.InForce);
+            document.Property(d => d.ReplacedBy).HasMaxLength(Document.ReplacedByLength);
+            document.Property(d => d.ValidityNote).HasMaxLength(Document.ValidityNoteLength);
+            document.HasOne<Person>().WithMany().HasForeignKey(d => d.ValiditySetBy).OnDelete(DeleteBehavior.Restrict);
             // A plain file has no entry: nulls must collide too, or a file could be listed twice.
             document.HasIndex(d => new { d.Path, d.Entry }).IsUnique().AreNullsDistinct(false);
             document.HasIndex(d => d.DesignationKey);

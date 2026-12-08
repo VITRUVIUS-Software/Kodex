@@ -2,9 +2,10 @@ import { Component, ElementRef, computed, effect, inject, signal, untracked, vie
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MenuItem } from 'primeng/api';
+import { Dialog } from 'primeng/dialog';
 import { Menu } from 'primeng/menu';
 import { Observable, Subject, catchError, combineLatest, distinctUntilChanged, filter, map, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
-import { Api, Hit, Mark, NormDocument, Pack, Page } from '../api';
+import { Api, Hit, Mark, NormDocument, Pack, Page, Validity } from '../api';
 import { copyText } from '../clipboard';
 import { codeText, errorText } from '../errors';
 import { RecentDocuments } from '../recent';
@@ -30,7 +31,7 @@ const formats: Record<NormDocument['format'], string> = {
 
 @Component({
   selector: 'kdx-document',
-  imports: [RouterLink, Menu, MarkPanel, PdfView],
+  imports: [RouterLink, Menu, Dialog, MarkPanel, PdfView],
   templateUrl: './document.html',
   styleUrl: './document.scss',
   host: { '(document:mouseup)': 'pick()', '(document:keyup)': 'pick()', '(window:resize)': 'pick()' },
@@ -56,6 +57,15 @@ export class DocumentPage {
   /** A quiet word that the last action worked («Скопировано»). */
   protected readonly notice = signal('');
   protected readonly pageProblem = signal('');
+
+  /** The administrator's «Статус действия» form; null while it is closed. */
+  protected readonly editing = signal<{ validity: Validity; replacedBy: string; note: string } | null>(null);
+  protected readonly validityProblem = signal('');
+  protected readonly validityOptions: readonly { id: Validity; label: string }[] = [
+    { id: 'in-force', label: 'Действует' },
+    { id: 'replaced', label: 'Заменён' },
+    { id: 'withdrawn', label: 'Отменён' },
+  ];
 
   /** The selected quote and where its toolbar stands; null when nothing is selected in the page text. */
   protected readonly selection = signal<Selected | null>(null);
@@ -332,6 +342,35 @@ export class DocumentPage {
       this.unselect();
       this.notice.set('Скопировано');
     } else this.problem.set('Не удалось скопировать — выделите и скопируйте вручную');
+  }
+
+  protected openValidity(): void {
+    const d = this.doc();
+    if (!d) return;
+    this.validityProblem.set('');
+    this.editing.set({ validity: d.validity, replacedBy: d.replacedBy ?? '', note: d.validityNote ?? '' });
+  }
+
+  protected patchValidity(change: Partial<{ validity: Validity; replacedBy: string; note: string }>): void {
+    const e = this.editing();
+    if (e) this.editing.set({ ...e, ...change });
+  }
+
+  protected saveValidity(): void {
+    const d = this.doc();
+    const e = this.editing();
+    if (!d || !e) return;
+    this.api.setValidity(d.id, { validity: e.validity, replacedBy: e.replacedBy, note: e.note }).subscribe({
+      next: (card) => {
+        this.doc.set(card);
+        this.editing.set(null);
+      },
+      error: (err) => this.validityProblem.set(errorText(err)),
+    });
+  }
+
+  protected date(iso: string): string {
+    return new Date(iso).toLocaleDateString('ru-RU');
   }
 
   protected changed(): void {

@@ -14,13 +14,13 @@ const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRea
 const me: Me = { id: 'p1', name: 'Асанов Серик', admin: false };
 
 const hit = (documentId: string, page: number, snippet = `текст ${O}слой${C} <b>`): Hit => ({
-  documentId, designation: 'СП ' + documentId, title: 'Название ' + documentId, section: 'Бетоны', page, snippet,
+  documentId, designation: 'СП ' + documentId, title: 'Название ' + documentId, section: 'Бетоны', page, snippet, validity: 'in-force', replacedBy: null,
 });
 
 const pack = (id: string, name: string, docs: string[]): Pack => ({
   id, name, visibility: 'organization', owner: null, mine: false, sharedWith: [],
   // An id with «!» in front is a document gone from the library.
-  documents: docs.map((d) => ({ id: d.replace('!', ''), designation: null, title: d, section: '', status: d.startsWith('!') ? ('missing' as const) : ('indexed' as const) })),
+  documents: docs.map((d) => ({ id: d.replace('!', ''), designation: null, title: d, section: '', status: d.startsWith('!') ? ('missing' as const) : ('indexed' as const), validity: 'in-force' as const, replacedBy: null })),
 });
 
 const sections: Section[] = [{ section: 'Бетоны', count: 5 }, { section: 'Пожарная безопасность', count: 2 }];

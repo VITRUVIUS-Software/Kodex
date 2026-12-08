@@ -12,7 +12,7 @@ const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymo
 const pack = (id: string, name: string, change: Partial<Pack> = {}): Pack => ({
   id, name, visibility: 'everyone', owner: null, mine: false, sharedWith: [], documents: [], ...change,
 });
-const doc = (id: string) => ({ id, designation: id, title: id, section: 's', status: 'indexed' as const });
+const doc = (id: string) => ({ id, designation: id, title: id, section: 's', status: 'indexed' as const, validity: 'in-force' as const, replacedBy: null });
 
 describe('Admin packs page', () => {
   let http: HttpTestingController;
