@@ -119,9 +119,10 @@ The documents of a section, of a pack, or all of them, by designation, then by t
 
 ```json
 { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "…", "sourceUrl": null,
-  "fileName": "ГОСТ 10060-2012 Бетоны.doc", "entry": null, "format": "doc", "status": "indexed", "reason": null, "pageCount": 1 }
+  "fileName": "ГОСТ 10060-2012 Бетоны.doc", "entry": null, "format": "doc", "status": "indexed", "reason": null, "pageCount": 1, "sha256": "…" }
 ```
 
+- `sha256`: of the file. A file replaced in the library keeps its `id`: a client that keeps copies keys them by this.
 - `entry`: the file's name inside a ZIP of the library; null for a plain file.
 - `format`: `pdf`, `docx`, `doc`, `html`, `zip`, `rar`, `unknown`.
 - `status`: `indexed`, `scan` (pictures only, no text), `unsupported` (could not be read; `reason` says why). A document gone from the library is `404 not-found`.

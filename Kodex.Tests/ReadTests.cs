@@ -36,6 +36,7 @@ public sealed class ReadTests
         Assert.Null(meta["entry"]);
         Assert.Null(meta["reason"]);
         Assert.Equal(1, meta["pageCount"]!.GetValue<int>());
+        Assert.Equal(64, meta["sha256"]!.GetValue<string>().Length);
 
         using var file = await library.GetAsync($"/api/norms/documents/{id}/file");
         Assert.Equal(HttpStatusCode.OK, file.StatusCode);
