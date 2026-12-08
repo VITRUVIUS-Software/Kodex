@@ -56,6 +56,7 @@ public sealed class KodexDbContext : DbContext
             {
                 t.HasCheckConstraint("ck_marks_visibility", "visibility in ('private', 'organization', 'people')");
                 t.HasCheckConstraint("ck_marks_shared_with", "visibility = 'people' or cardinality(shared_with) = 0");
+                t.HasCheckConstraint("ck_marks_organization", "visibility = 'organization' or organization_id is null");
             });
             mark.HasKey(m => m.Id);
             // Documents and people are never deleted (missing, removed), so a mark never loses what it points to.
@@ -80,6 +81,7 @@ public sealed class KodexDbContext : DbContext
             {
                 t.HasCheckConstraint("ck_packs_visibility", "visibility in ('private', 'organization', 'people', 'everyone')");
                 t.HasCheckConstraint("ck_packs_shared_with", "visibility = 'people' or cardinality(shared_with) = 0");
+                t.HasCheckConstraint("ck_packs_organization", "visibility = 'organization' or organization_id is null");
                 // A pack «для всех» belongs to the administrators; every other pack to one person.
                 t.HasCheckConstraint("ck_packs_owner", "(owner_id is null) = (visibility = 'everyone')");
             });

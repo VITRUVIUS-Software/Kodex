@@ -240,7 +240,7 @@ public sealed class PacksTests
             var pack = new Pack { Name = "p", OwnerId = owner, Visibility = visibility, SharedWith = sharedWith, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow };
             database.Add(pack);
             await database.SaveChangesAsync(Ct);
-            Assert.True(expected == await database.Set<Pack>().Where(p => p.Id == pack.Id).VisibleTo(database, who).AnyAsync(Ct), $"database: {who} {owner} {visibility}");
+            Assert.True(expected == await database.Set<Pack>().Where(p => p.Id == pack.Id).VisibleTo(database, who, null).AnyAsync(Ct), $"database: {who} {owner} {visibility}");
         }
     }
 

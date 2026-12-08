@@ -58,6 +58,8 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Settings.ReaderPolicy, policy => policy.AddRequirements(new ReaderRequirement()));
 builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, NotAdmittedResultHandler>();
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient(Organizations.HttpClient, client => client.Timeout = TimeSpan.FromSeconds(3));
+builder.Services.AddScoped<Organizations>();
 builder.Services.AddHealthChecks();
 builder.Services.AddProblemDetails();
 builder.Services.AddKodexDatabase(builder.Configuration.GetConnectionString("Kodex"));
@@ -65,6 +67,13 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ScanState>();
 builder.Services.AddScoped<LibraryScanner>();
 builder.Services.AddHostedService<ScanLoop>();
+
+// Half a setting would quietly make the whole instance one organization, and open what people share to strangers.
+if (new[] { "ServerClientId", "ServerSecret" }.Count(name => !string.IsNullOrEmpty(builder.Configuration["Kodex:Identity:" + name])) is var given
+    && (given == 1 || (given == 2 && authority is null)))
+{
+    throw new InvalidOperationException("Kodex:Identity:ServerClientId and ServerSecret go together, with Kodex:Identity:Authority.");
+}
 
 var app = builder.Build();
 

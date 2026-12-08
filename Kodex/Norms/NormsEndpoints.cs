@@ -86,7 +86,7 @@ public static class NormsEndpoints
         }
     }
 
-    private static async Task<IResult> PageAsync(string id, int page, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    private static async Task<IResult> PageAsync(string id, int page, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
         var document = await Present(database, id).Select(d => new { d.Id, d.Designation, d.PageCount }).FirstOrDefaultAsync(cancellationToken);
         if (document is null)
@@ -104,7 +104,7 @@ public static class NormsEndpoints
         {
             return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, text });
         }
-        var marks = await MarksEndpoints.VisibleAsync(database, viewer, all => all.Where(m => m.DocumentId == document.Id && m.Page == page).OrderBy(m => m.CreatedAt), cancellationToken);
+        var marks = await MarksEndpoints.VisibleAsync(database, organizations, viewer, all => all.Where(m => m.DocumentId == document.Id && m.Page == page).OrderBy(m => m.CreatedAt), cancellationToken);
         return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, text, marks });
     }
 

@@ -68,7 +68,7 @@ export class MarkCard {
     const m = this.mark();
     this.editing.set(true);
     this.note.set(m.note ?? '');
-    this.share.set({ visibility: m.visibility, sharedWith: m.sharedWith });
+    this.share.set({ visibility: m.visibility, sharedWith: m.sharedWith, organizationId: m.organizationId ?? undefined });
   }
 
   protected save(): void {

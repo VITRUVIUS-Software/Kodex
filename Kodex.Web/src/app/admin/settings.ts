@@ -19,6 +19,7 @@ export class SettingsPage {
   protected readonly anonymousRead = signal(false);
   protected readonly ssoAccess = signal<Settings['ssoAccess']>('list');
   protected readonly scanMinutes = signal(10);
+  protected readonly organizations = signal(false);
   protected readonly problem = signal('');
   protected readonly saved = signal(false);
 
@@ -33,6 +34,7 @@ export class SettingsPage {
         this.anonymousRead.set(s.anonymousRead);
         this.ssoAccess.set(s.ssoAccess);
         this.scanMinutes.set(s.scanMinutes);
+        this.organizations.set(!!s.organizations);
         this.loaded.set(true);
       },
       error: (e) => this.problem.set(errorText(e)),

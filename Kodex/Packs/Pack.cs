@@ -19,6 +19,9 @@ public sealed class Pack : IShared
     /// <summary>Who sees it when <see cref="Visibility"/> is <see cref="Kodex.Visibility.People"/>; empty otherwise.</summary>
     public Id[] SharedWith { get; set; } = [];
 
+    /// <inheritdoc />
+    public Id? OrganizationId { get; set; }
+
     public DateTimeOffset CreatedAt { get; init; }
 
     public DateTimeOffset UpdatedAt { get; set; }

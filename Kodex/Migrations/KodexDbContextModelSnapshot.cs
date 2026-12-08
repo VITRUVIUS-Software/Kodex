@@ -187,6 +187,10 @@ namespace Kodex.Migrations
                         .HasColumnType("character varying(4000)")
                         .HasColumnName("note");
 
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
@@ -226,6 +230,8 @@ namespace Kodex.Migrations
 
                     b.ToTable("marks", "kodex", t =>
                         {
+                            t.HasCheckConstraint("ck_marks_organization", "visibility = 'organization' or organization_id is null");
+
                             t.HasCheckConstraint("ck_marks_shared_with", "visibility = 'people' or cardinality(shared_with) = 0");
 
                             t.HasCheckConstraint("ck_marks_visibility", "visibility in ('private', 'organization', 'people')");
@@ -247,6 +253,10 @@ namespace Kodex.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)")
                         .HasColumnName("name");
+
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
 
                     b.Property<Guid?>("OwnerId")
                         .HasColumnType("uuid")
@@ -274,6 +284,8 @@ namespace Kodex.Migrations
 
                     b.ToTable("packs", "kodex", t =>
                         {
+                            t.HasCheckConstraint("ck_packs_organization", "visibility = 'organization' or organization_id is null");
+
                             t.HasCheckConstraint("ck_packs_owner", "(owner_id is null) = (visibility = 'everyone')");
 
                             t.HasCheckConstraint("ck_packs_shared_with", "visibility = 'people' or cardinality(shared_with) = 0");

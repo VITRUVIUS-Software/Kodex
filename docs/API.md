@@ -151,12 +151,14 @@ Errors: `404 not-found`; `404 page-not-found` (page outside 1…`pageCount`, or 
 ### `GET /api/me` — person
 
 ```json
-{ "id": "…", "name": "Анна", "admin": false }
+{ "id": "…", "name": "Анна", "admin": false, "organizations": null }
 ```
+
+`organizations`: `[{ "id", "name" }]` with organizations from VITRUVIUS (see Marks), otherwise null.
 
 ### `GET /api/people` — person
 
-Admitted people, by name, for the share picker: `[{ "id": "…", "name": "…" }]`.
+Admitted people, by name, for the share picker: `[{ "id": "…", "name": "…" }]`. With organizations from VITRUVIUS: colleagues, and those the caller has already shared something with.
 
 ### `GET /api/admin/people` — admin
 
@@ -214,10 +216,12 @@ A mark is a quote on a page with an optional note.
 `visibility`:
 
 - `private` — the owner only;
-- `organization` — every admitted person of the instance;
+- `organization` — every admitted person of the instance; with organizations from VITRUVIUS (below), the people who work in `organizationId` now;
 - `people` — the owner and the people in `sharedWith` (ids).
 
 The marks of a person who is removed or not admitted are seen by nobody.
+
+**Organizations from VITRUVIUS** (`Kodex__Identity__ServerClientId` is set: our own instance). `GET /api/me` then lists where the person works, and marks and packs take and return `organizationId`. It may be left out when the person works in one organization; someone else's, or none to choose, is `400`. A person who leaves stops seeing what is shared there within a minute; what they shared stays with the organization. `sharedWith` takes colleagues only. While the sign-in server does not answer, the last answer holds for an hour. Things shared with the whole instance before this was switched on are seen by their owner only, until shared again.
 
 ### `GET /api/marks?document=` — person
 
@@ -337,12 +341,14 @@ Starts a scan now; it runs on after the request ends. `202`. Errors: `409 scan-r
 ### `GET /api/admin/settings` — admin
 
 ```json
-{ "name": "Kodex", "anonymousRead": false, "ssoAccess": "list", "scanMinutes": 10 }
+{ "name": "Kodex", "anonymousRead": false, "ssoAccess": "list", "scanMinutes": 10, "organizations": false }
 ```
+
+`organizations` (read only): organizations come from VITRUVIUS.
 
 ### `PUT /api/admin/settings` — admin
 
-The whole object, every field required (a missing one must not quietly switch anonymous reading off). `204`.
+The whole object without `organizations`, every field required (a missing one must not quietly switch anonymous reading off). `204`.
 
 - `name`: 1–120 characters after trimming.
 - `anonymousRead`: anyone who reaches the instance reads the norms without signing in.
@@ -361,6 +367,7 @@ Environment variables of the image (everything else is in the settings above):
 | `Kodex__Library` | `/library` | the library folder, read-only |
 | `Kodex__Identity__Authority` | empty | VITRUVIUS sign-in server; empty = keys only, Kodex connects nowhere |
 | `Kodex__Identity__Audience` | `kodex` | the audience VITRUVIUS tokens must have |
+| `Kodex__Identity__ServerClientId`, `Kodex__Identity__ServerSecret` | empty | a server client with the scope `identity.organizations`: organizations come from VITRUVIUS; empty = the whole instance is one organization |
 | `Kodex__Identity__ClientId` | empty | this instance's client at the sign-in server; empty = no VITRUVIUS sign-in in the browser |
 | `Kodex__PublicUrl` | empty | the address people open Kodex at; empty = taken from the request (wrong behind an HTTPS proxy) |
 

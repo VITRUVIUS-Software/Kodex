@@ -247,7 +247,7 @@ public sealed class MarksTests
             var mark = new Mark { DocumentId = Id.TryParse(world.Document, out var document) ? document : default, Page = 1, Quote = "q", OwnerId = owner, Visibility = visibility, SharedWith = sharedWith, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow };
             database.Add(mark);
             await database.SaveChangesAsync(Ct);
-            Assert.True(expected == await database.Set<Mark>().Where(m => m.Id == mark.Id).VisibleTo(database, viewer).AnyAsync(Ct), $"database: {owner} {visibility}");
+            Assert.True(expected == await database.Set<Mark>().Where(m => m.Id == mark.Id).VisibleTo(database, viewer, null).AnyAsync(Ct), $"database: {owner} {visibility}");
         }
     }
 
