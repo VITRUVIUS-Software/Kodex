@@ -10,6 +10,13 @@ public sealed class Document
     public const string Unsupported = Extraction.Unsupported;
     public const string Missing = "missing";
 
+    // Validity: whether the norm is in force, set by an administrator (the catalogues carry none); the scanner never touches it.
+    public const string InForce = "in-force";
+    public const string Replaced = "replaced";
+    public const string Withdrawn = "withdrawn";
+    public const int ReplacedByLength = 200;
+    public const int ValidityNoteLength = 500;
+
     public Id Id { get; init; }
 
     /// <summary>Relative to the library, with "/".</summary>
@@ -48,4 +55,16 @@ public sealed class Document
     public int PageCount { get; set; }
 
     public DateTimeOffset IndexedAt { get; set; }
+
+    /// <summary><see cref="InForce"/>, <see cref="Replaced"/> or <see cref="Withdrawn"/>; not <see cref="Status"/>, which is about the text.</summary>
+    public string Validity { get; set; } = InForce;
+
+    /// <summary>The designation of the document that replaces this one, as an administrator typed it; only when <see cref="Replaced"/>.</summary>
+    public string? ReplacedBy { get; set; }
+
+    public string? ValidityNote { get; set; }
+
+    public Id? ValiditySetBy { get; set; }
+
+    public DateTimeOffset? ValiditySetAt { get; set; }
 }

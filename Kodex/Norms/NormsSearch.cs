@@ -7,10 +7,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kodex.Norms;
 
-public sealed record NormHit(Id DocumentId, string? Designation, string Title, string Section, int? Page, string Snippet);
+/// <summary><see cref="Validity"/> and <see cref="ReplacedBy"/>: whether the norm is in force (a replaced or withdrawn one is still found).</summary>
+public sealed record NormHit(Id DocumentId, string? Designation, string Title, string Section, int? Page, string Snippet, string Validity, string? ReplacedBy);
 
 /// <summary>Row as the database returns it; the id is mapped to <see cref="Id"/> afterwards.</summary>
-internal sealed record NormRow(Guid DocumentId, string? Designation, string Title, string Section, int? Page, string Snippet);
+internal sealed record NormRow(Guid DocumentId, string? Designation, string Title, string Section, int? Page, string Snippet, string Validity, string? ReplacedBy);
 
 internal sealed record SectionRow(string Section, int Count);
 
@@ -59,7 +60,7 @@ public static class NormsSearch
 
         var byDesignation = !byKey ? [] : await database.Database.SqlQuery<NormRow>($"""
             select d.id as document_id, d.designation as designation, d.title as title, d.section as section,
-                   1 as page, d.title as snippet
+                   1 as page, d.title as snippet, d.validity as validity, d.replaced_by as replaced_by
             from kodex.documents d
             where d.status = 'indexed' and (d.designation_key like {prefix} or d.designation_key like {inner})
               and ({anyPack} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = d.id))
@@ -72,7 +73,8 @@ public static class NormsSearch
         var byText = await database.Database.SqlQuery<NormRow>($"""
             select d.id as document_id, d.designation as designation, d.title as title, d.section as section,
                    p.number as page,
-                   ts_headline('russian', p.text, p.query, 'MaxWords=40, MinWords=15, MaxFragments=1, StartSel=' || {Start} || ', StopSel=' || {Stop}) as snippet
+                   ts_headline('russian', p.text, p.query, 'MaxWords=40, MinWords=15, MaxFragments=1, StartSel=' || {Start} || ', StopSel=' || {Stop}) as snippet,
+                   d.validity as validity, d.replaced_by as replaced_by
             from (
                 select p.document_id, p.number, p.text, q.query, ts_rank(p.search, q.query) as rank
                 from kodex.pages p
@@ -89,7 +91,7 @@ public static class NormsSearch
             order by p.rank desc
             """).ToListAsync(cancellationToken);
 
-        return Results.Json(byDesignation.Concat(byText).Take(take).Select(row => new NormHit(new Id(row.DocumentId), row.Designation, row.Title, row.Section, row.Page, Cut(row.Snippet))));
+        return Results.Json(byDesignation.Concat(byText).Take(take).Select(row => new NormHit(new Id(row.DocumentId), row.Designation, row.Title, row.Section, row.Page, Cut(row.Snippet), row.Validity, row.ReplacedBy)));
     }
 
     /// <summary>
@@ -141,7 +143,7 @@ public static class NormsSearch
         }
         // ponytail: no paging, a library is about a thousand documents; page it when one has tens of thousands.
         return Results.Json(await documents.OrderBy(d => d.DesignationKey == null).ThenBy(d => d.DesignationKey).ThenBy(d => d.Title)
-            .Select(d => new { id = d.Id, designation = d.Designation, title = d.Title, section = d.Section, status = d.Status }).ToListAsync(cancellationToken));
+            .Select(d => new { id = d.Id, designation = d.Designation, title = d.Title, section = d.Section, status = d.Status, validity = d.Validity, replacedBy = d.ReplacedBy }).ToListAsync(cancellationToken));
     }
 
     // A designation is found by its start ("СП РК 2.04") and, once the query has a number of some length, from any of its parts:

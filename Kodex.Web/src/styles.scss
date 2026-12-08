@@ -34,6 +34,19 @@ a {
   font-family: var(--kdx-mono);
 }
 
+// «заменён» / «отменён» beside a designation: the norm is still found, but no longer in force.
+.validity {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--kdx-overdue);
+  border-radius: 3px;
+  color: var(--kdx-overdue);
+  font: 500 11px/18px var(--kdx-sans);
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+
 // The small uppercase labels over blocks.
 .caps {
   color: var(--kdx-muted);

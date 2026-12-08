@@ -19,6 +19,10 @@ const sentences: Record<string, string> = {
   'library-unavailable': 'Папка с документами недоступна.',
   'scan-stopped': 'Обход прервала остановка сервиса.',
   'scan-failed': 'Обход не удался: подробности в журнале сервиса.',
+  'validity-invalid': 'Выберите: действует, заменён или отменён.',
+  'replaced-by-required': 'Укажите, каким документом заменён.',
+  'replaced-by-too-long': 'Обозначение замены — до 200 знаков.',
+  'note-too-long': 'Примечание — до 500 знаков.',
 };
 
 /** The Russian sentence for a code from `detail`; null when it is not one we know. */

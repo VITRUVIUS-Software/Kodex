@@ -70,3 +70,27 @@ mark.mine { background: #fdf3c4; }
 .status { p { margin: 0 0 16px; } }
 .status.sheet { margin-top: 16px; }
 .bad { color: var(--kdx-overdue); }
+
+// A norm no longer in force: said under its title, before anything else is read.
+.no-force {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--kdx-overdue);
+  background: #fdf2f1;
+  font-size: 14px;
+  b { color: var(--kdx-overdue); }
+  p { margin: 6px 0 0; }
+  small { display: block; margin-top: 6px; color: var(--kdx-muted); }
+}
+
+.validity-form {
+  .choice { display: flex; gap: 18px; margin-bottom: 14px; label { display: flex; align-items: center; gap: 6px; } }
+  .caps { display: block; margin-bottom: 4px; }
+  .field { box-sizing: border-box; width: 100%; margin-bottom: 12px; padding: 8px 10px; border: 1px solid var(--kdx-line); font: inherit; }
+  .hint { margin: 0 0 8px; color: var(--kdx-muted); font-size: 13px; }
+  .bad { color: var(--kdx-overdue); }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .btn { padding: 9px 16px; border: 1px solid var(--kdx-ink); background: var(--kdx-surface); color: var(--kdx-ink); font: 500 15px var(--kdx-sans); cursor: pointer; }
+  .btn.primary { border-color: var(--kdx-accent); background: var(--kdx-accent); color: #fff; }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+}

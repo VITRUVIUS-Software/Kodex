@@ -19,7 +19,7 @@ const idle = (): AdminState => ({
     running: false, total: 4, done: 4, current: null, startedAt: at(-1, 18, 9), finishedAt: at(-1, 18, 10),
     nextAt: at(1, 9, 0), last: { indexed: 3, unchanged: 0, scans: 1, unsupported: 0, missing: 0, error: null, unlisted: [] },
   },
-  counts: { indexed: 2341, scan: 2, unsupported: 1, missing: 0 },
+  counts: { indexed: 2341, scan: 2, unsupported: 1, missing: 0, replaced: 3, withdrawn: 1 },
   pages: 61204,
   databaseBytes: 3.1 * 1024 ** 3,
   libraryBytes: 15.2 * 1024 ** 3,
@@ -206,6 +206,7 @@ describe('State page', () => {
       'В поиске 2 341 документ, 61 204 страницы',
       'Сканы 2 нет текстового слоя — в поиске не участвуют',
       'Не прочитаны 1 формат не поддерживается или файл повреждён',
+      'Не действуют 4 заменены — 3, отменены — 1; в поиске остаются с пометкой',
       'Место 3,1 ГБ база; папка с документами — 15,2 ГБ',
     ]);
   });

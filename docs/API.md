@@ -34,6 +34,10 @@ Clients translate `detail`; `title` is for people reading logs. The framework re
 | `self-change` | 400 | an administrator removing, demoting or un-admitting themselves |
 | `settings-invalid` | 400 | settings with a field missing or out of range |
 | `scan-running` | 409 | a scan is already running |
+| `validity-invalid` | 400 | `…/validity`: `validity` missing or not one of `in-force`, `replaced`, `withdrawn` |
+| `replaced-by-required` | 400 | `…/validity`: `replaced` without `replacedBy` |
+| `replaced-by-too-long` | 400 | `…/validity`: `replacedBy` over 200 characters |
+| `note-too-long` | 400 | `…/validity`: `note` over 500 characters |
 
 Scan results (not HTTP errors, see `GET /api/admin/state`): `library-unavailable`, `scan-stopped`, `scan-failed`.
 
@@ -89,12 +93,13 @@ Answer: an array of hits, at most `limit`. First the documents whose designation
 ```json
 [
   { "documentId": "…", "designation": "ГОСТ 10060-2012", "title": "Бетоны. Методы определения морозостойкости", "section": "Бетоны", "page": 1,
-    "snippet": "Морозостойкость бетона определяют базовым методом…" }
+    "snippet": "Морозостойкость бетона определяют базовым методом…", "validity": "in-force", "replacedBy": null }
 ]
 ```
 
 - `designation` may be null (the file has none). `title` never repeats the designation (a file named only by its designation has it as the title).
 - `page` is 1 for a designation hit.
+- `validity`, `replacedBy`: as on the document; a replaced or withdrawn document is still found.
 - `snippet`: up to 300 characters of plain text. A hit is between U+E000 and U+E001; everything else is text as it is in the norm (it may contain `<` or `&`) and must never be fed to an HTML renderer.
 
 ### `GET /api/norms/sections?q=&pack=` — reader
@@ -112,14 +117,15 @@ A section is the first-level folder (or the catalogue's group, or a sidecar's `s
 The documents of a section, of a pack, or all of them, by designation, then by title; scans and unreadable files included. A pack that does not exist or the caller cannot see: `404 not-found`.
 
 ```json
-[ { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "Бетоны", "status": "indexed" } ]
+[ { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "Бетоны", "status": "indexed", "validity": "in-force", "replacedBy": null } ]
 ```
 
 ### `GET /api/norms/documents/{id}` — reader
 
 ```json
 { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "…", "sourceUrl": null,
-  "fileName": "ГОСТ 10060-2012 Бетоны.doc", "entry": null, "format": "doc", "status": "indexed", "reason": null, "pageCount": 1, "sha256": "…" }
+  "fileName": "ГОСТ 10060-2012 Бетоны.doc", "entry": null, "format": "doc", "status": "indexed", "reason": null, "pageCount": 1, "sha256": "…",
+  "validity": "replaced", "replacedBy": "ГОСТ 10060-2022", "replacedById": "…", "validityNote": "Приказ № 12", "validitySetAt": "…" }
 ```
 
 - `sha256`: of the file. A file replaced in the library keeps its `id`: a client that keeps copies keys them by this.
@@ -127,8 +133,21 @@ The documents of a section, of a pack, or all of them, by designation, then by t
 - `format`: `pdf`, `docx`, `doc`, `html`, `zip`, `rar`, `unknown`.
 - `status`: `indexed`, `scan` (pictures only, no text), `unsupported` (could not be read; `reason` says why). A document gone from the library is `404 not-found`.
 - `pageCount`: pages of a PDF; for DOCX, DOC and HTML, parts of about 3000 characters cut between paragraphs. 0 for scans and unsupported files.
+- `validity`: whether the norm is in force, as an administrator said (`PUT …/validity`): `in-force` (also every document nobody marked), `replaced`, `withdrawn`. A scan never changes it.
+- `replacedBy`: the designation of the replacement as typed, for `replaced` only. `replacedById`: a document of the library with the same designation (spelling noise ignored), indexed ones first; null when there is none.
+- `validityNote`, `validitySetAt`: the administrator's note and when it was set; null for a document nobody marked.
 
 Errors: `404 not-found`.
+
+### `PUT /api/norms/documents/{id}/validity` — admin
+
+```json
+{ "validity": "replaced", "replacedBy": "ГОСТ 10060-2022", "note": "Приказ № 12" }
+```
+
+Answer: the document, as `GET /api/norms/documents/{id}`. Text is trimmed. `replacedBy` is kept for `replaced` only and required there; `note` is dropped for `in-force`.
+
+Errors: `400 validity-invalid`, `replaced-by-required`, `replaced-by-too-long`, `note-too-long`; `404 not-found`.
 
 ### `GET /api/norms/documents/{id}/file` — reader
 
@@ -311,7 +330,7 @@ Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pa
 {
   "scan": { "running": false, "total": 4, "done": 4, "current": null, "startedAt": "…", "finishedAt": "…", "nextAt": "…",
             "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "error": null, "unlisted": [] } },
-  "counts": { "indexed": 3, "scan": 1, "unsupported": 0, "missing": 0 },
+  "counts": { "indexed": 3, "scan": 1, "unsupported": 0, "missing": 0, "replaced": 1, "withdrawn": 0 },
   "pages": 3, "databaseBytes": 8140467, "libraryBytes": 42962, "scanMinutes": 10
 }
 ```
@@ -319,7 +338,7 @@ Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pa
 - `scan`: the running scan (`total`, `done`, `current` file) and the last one. `last` is null before the first scan. `last.error`: `library-unavailable` (the folder is missing, cannot be listed, or is empty while documents are indexed: nothing was changed; or it went away during the scan: what was read before stays, the rest is as it was), `scan-stopped` (the service stopped), `scan-failed` (see the log).
 - `scan.last.unlisted`: folders, relative to the library with `/` (`.` is the library itself), whose listing broke off or could not be opened in the last scan; sorted, at most 50, empty when none. Files there may be unseen: what was listed is scanned, and the documents of that folder that were not seen (its files, and those of its subfolders the scan did not reach) stay as they were, not missing. A subfolder listed to the end still marks its deleted files missing. The usual cause is a file name longer than 255 bytes (about 127 Cyrillic letters, extension included), which Linux cannot read; the fix is to shorten it. Also a folder the service may not read.
 - `scan.nextAt`: when the timer scans next (it waits `scanMinutes` after its own scan ends; a manual scan does not move it); null while the timer is off.
-- `counts`: documents by status.
+- `counts`: documents by status; `replaced` and `withdrawn` count documents in the library by `validity`.
 - `libraryBytes`: the size of the files in the library (a ZIP counted once).
 
 ### `GET /api/admin/problems?status=` — admin

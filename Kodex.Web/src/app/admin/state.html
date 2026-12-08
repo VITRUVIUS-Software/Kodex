@@ -64,6 +64,11 @@
       <span>формат не поддерживается или файл повреждён</span>
     </div>
     <div class="panel tile">
+      <span class="caps"><i class="sq"></i>Не действуют</span>
+      <b>{{ number(s.counts.replaced + s.counts.withdrawn) }}</b>
+      <span>заменены — {{ number(s.counts.replaced) }}, отменены — {{ number(s.counts.withdrawn) }}; в поиске остаются с пометкой</span>
+    </div>
+    <div class="panel tile">
       <span class="caps"><i class="sq"></i>Место</span>
       <b>{{ bytes(s.databaseBytes) }}</b>
       <span>база; папка с документами — {{ bytes(s.libraryBytes) }}</span>
