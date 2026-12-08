@@ -3,11 +3,12 @@ using Kodex.Marks;
 using Kodex.Packs;
 using Kodex.People;
 using Kodex.Platform;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kodex;
 
-public sealed class KodexDbContext : DbContext
+public sealed class KodexDbContext : DbContext, IDataProtectionKeyContext
 {
     public const string Schema = "kodex";
 
@@ -15,6 +16,9 @@ public sealed class KodexDbContext : DbContext
         : base(options)
     {
     }
+
+    /// <summary>What the browser cookies are encrypted with.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -101,6 +105,7 @@ public sealed class KodexDbContext : DbContext
             entry.HasOne<Person>().WithMany().HasForeignKey(e => e.AddedBy).OnDelete(DeleteBehavior.Restrict);
             entry.HasIndex(e => e.DocumentId);
         });
+        modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
         modelBuilder.Entity<Settings>(settings =>
         {
             // One row: the key can only be 1, and migrate creates it, so the service never runs without settings.

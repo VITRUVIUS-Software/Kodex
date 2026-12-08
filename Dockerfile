@@ -31,6 +31,7 @@ COPY --from=web /web/dist/kodex-web/browser wwwroot/
 ENV HOME=/tmp
 # Without an appsettings file every request and SQL command is logged; keep the framework to warnings, Kodex's own lines stay.
 ENV Logging__LogLevel__Microsoft=Warning \
+    Logging__LogLevel__System.Net.Http.HttpClient=Warning \
     Logging__LogLevel__Microsoft.Hosting.Lifetime=Information
 USER $APP_UID
 # The connection string, the library folder and the optional VITRUVIUS sign-in come from the environment; port 8080 is the image default.

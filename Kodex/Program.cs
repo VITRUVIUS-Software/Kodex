@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
+using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -47,6 +48,8 @@ if (authority is not null)
     if (webClient is not null)
     {
         authentication.AddWebSignIn(authority, webClient, builder.Configuration);
+        // In the database, not the container: an upgrade must not sign everyone out.
+        builder.Services.AddDataProtection().PersistKeysToDbContext<KodexDbContext>();
     }
 }
 // Every endpoint needs an admitted person unless it says otherwise.

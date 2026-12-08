@@ -46,6 +46,12 @@ public sealed class WebSignInTests
 
         Assert.Equal("aigul@example.kz", (await this.MeAsync(browser, HttpStatusCode.OK))!["name"]!.GetValue<string>());
 
+        // The cookie outlives the container: its keys are in the database.
+        using (var scope = app.Services.CreateScope())
+        {
+            Assert.NotEmpty(scope.ServiceProvider.GetRequiredService<KodexDbContext>().DataProtectionKeys);
+        }
+
         // The cookie alone does nothing: another site's form or link cannot add the header.
         using (var bare = await browser.GetAsync("/api/me", Ct))
         {
