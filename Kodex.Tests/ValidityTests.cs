@@ -59,6 +59,10 @@ public sealed class ValidityTests
         Assert.Equal(1, state["counts"]!["replaced"]!.GetValue<int>());
         Assert.Equal(0, state["counts"]!["withdrawn"]!.GetValue<int>());
 
+        var page = JsonNode.Parse(await (await library.GetAsync($"/api/norms/documents/{oldId}/pages/1")).Content.ReadAsStringAsync(Ct))!;
+        Assert.Equal("replaced", page["validity"]!.GetValue<string>());
+        Assert.NotNull(page["replacedBy"]);
+
         // A scan never touches what an administrator said.
         await library.ScanAsync();
         Assert.Equal("replaced", (await CardAsync(library, oldId))["validity"]!.GetValue<string>());

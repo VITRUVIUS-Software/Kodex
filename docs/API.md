@@ -158,10 +158,10 @@ Errors: `404 not-found`; `404 file-missing` when the file is gone or locked sinc
 ### `GET /api/norms/documents/{id}/pages/{page}` — reader
 
 ```json
-{ "documentId": "…", "designation": "…", "page": 1, "pageCount": 12, "text": "…", "marks": [ /* mark, see Marks */ ] }
+{ "documentId": "…", "designation": "…", "page": 1, "pageCount": 12, "validity": "in-force", "replacedBy": null, "text": "…", "marks": [ /* mark, see Marks */ ] }
 ```
 
-`marks`: the marks on this page the caller can see, oldest first. Absent for an anonymous reader.
+`validity`, `replacedBy`: as on the document. `marks`: the marks on this page the caller can see, oldest first. Absent for an anonymous reader.
 
 Errors: `404 not-found`; `404 page-not-found` (page outside 1…`pageCount`, or a scan).
 
