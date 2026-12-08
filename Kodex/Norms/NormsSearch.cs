@@ -29,14 +29,14 @@ public static class NormsSearch
     /// <paramref name="pack"/>, <paramref name="section"/> and <paramref name="document"/> narrow the search; a pack the caller
     /// cannot see and a document gone from the library are not found.
     /// </summary>
-    public static async Task<IResult> HandleAsync(string? q, int? limit, string? pack, string? section, string? document, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    public static async Task<IResult> HandleAsync(string? q, int? limit, string? pack, string? section, string? document, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
         var query = q?.Trim() ?? "";
         if (query.Length is 0 or > MaxQuery)
         {
             return Result.Fail("query-invalid").ToProblem();
         }
-        if (await PackAsync(pack, user, database, cancellationToken) is not { } packId)
+        if (await PackAsync(pack, user, database, organizations, cancellationToken) is not { } packId)
         {
             return NotFound();
         }
@@ -96,14 +96,14 @@ public static class NormsSearch
     /// The sections of indexed documents with their counts, for the search filter; <paramref name="pack"/> narrows them as in search,
     /// and with <paramref name="q"/> only the documents the search finds are counted.
     /// </summary>
-    public static async Task<IResult> SectionsAsync(string? q, string? pack, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    public static async Task<IResult> SectionsAsync(string? q, string? pack, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
         var query = q?.Trim() ?? "";
         if (query.Length > MaxQuery)
         {
             return Result.Fail("query-invalid").ToProblem();
         }
-        if (await PackAsync(pack, user, database, cancellationToken) is not { } packId)
+        if (await PackAsync(pack, user, database, organizations, cancellationToken) is not { } packId)
         {
             return NotFound();
         }
@@ -123,9 +123,9 @@ public static class NormsSearch
     }
 
     /// <summary>The documents of a section or a pack by designation, to look through without a query. Scans and unreadable files are listed too: the file can be opened.</summary>
-    public static async Task<IResult> ListAsync(string? pack, string? section, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    public static async Task<IResult> ListAsync(string? pack, string? section, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
-        if (await PackAsync(pack, user, database, cancellationToken) is not { } packId)
+        if (await PackAsync(pack, user, database, organizations, cancellationToken) is not { } packId)
         {
             return NotFound();
         }
@@ -155,13 +155,13 @@ public static class NormsSearch
     }
 
     // Guid.Empty for no pack; null when the pack does not exist or the caller cannot see it (the same answer for both).
-    private static async Task<Guid?> PackAsync(string? pack, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    private static async Task<Guid?> PackAsync(string? pack, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
         if (pack is null)
         {
             return Guid.Empty;
         }
-        return Id.TryParse(pack, out var key) && await database.Set<Pack>().Where(p => p.Id == key).VisibleTo(database, user.PersonId()).AnyAsync(cancellationToken)
+        return Id.TryParse(pack, out var key) && await database.Set<Pack>().Where(p => p.Id == key).VisibleTo(database, user.PersonId(), await organizations.OfAsync(user.PersonId(), cancellationToken)).AnyAsync(cancellationToken)
             ? key.Value
             : null;
     }

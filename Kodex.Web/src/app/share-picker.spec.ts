@@ -2,6 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Me } from './api';
+import { Session } from './session';
 import { Share, SharePicker } from './share-picker';
 
 @Component({
@@ -62,6 +64,31 @@ describe('Share picker', () => {
     const kim = [...document.body.querySelectorAll('[role=option]')].find((o) => o.textContent?.includes('Ким А.')) as HTMLElement;
     await open(fixture, kim);
     expect(fixture.componentInstance.value()).toEqual({ visibility: 'people', sharedWith: ['p3'] });
+  });
+
+  const signedIn = async (organizations: Me['organizations']) => {
+    const done = TestBed.inject(Session).signIn('kdx_1');
+    http.expectOne('/api/me').flush({ id: 'p1', name: 'Я', admin: false, organizations });
+    await done;
+    localStorage.clear();
+  };
+
+  it('asks which organization when there are two', async () => {
+    await signedIn([{ id: 'o1', name: 'ТОО Альфа' }, { id: 'o2', name: 'ТОО Бета' }]);
+    const fixture = await render();
+    await open(fixture, (fixture.nativeElement as HTMLElement).querySelector('p-select')!);
+    expect(options()).toEqual(['Только я и мой агент', 'ТОО Альфа', 'ТОО Бета', 'Конкретные люди']);
+    await open(fixture, [...document.body.querySelectorAll('[role=option]')].find((o) => o.textContent?.includes('Бета'))!);
+    expect(fixture.componentInstance.value()).toEqual({ visibility: 'organization', sharedWith: [], organizationId: 'o2' });
+  });
+
+  it('offers nobody to a person without an organization, but shows what was shared before', async () => {
+    await signedIn([]);
+    const fixture = await render();
+    fixture.componentInstance.value.set({ visibility: 'organization', sharedWith: [], organizationId: 'o1' });
+    fixture.detectChanges();
+    await open(fixture, (fixture.nativeElement as HTMLElement).querySelector('p-select')!);
+    expect(options()).toEqual(['Только я и мой агент', 'Прежняя организация']);
   });
 
   it('clears the people when the choice leaves «Конкретные люди»', async () => {

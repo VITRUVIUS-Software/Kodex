@@ -154,7 +154,7 @@ export class Packs {
 
   protected startShare(p: Pack): void {
     // `sharedWith` of a pack are people, of a share their ids.
-    this.share.set({ visibility: p.visibility, sharedWith: p.sharedWith.map((x) => x.id) });
+    this.share.set({ visibility: p.visibility, sharedWith: p.sharedWith.map((x) => x.id), organizationId: p.organizationId ?? undefined });
     this.dialogProblem.set('');
     this.sharing.set(true);
   }

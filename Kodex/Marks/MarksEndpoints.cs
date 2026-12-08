@@ -20,16 +20,16 @@ public static class MarksEndpoints
         api.MapDelete("/favorites/{documentId}", RemoveFavoriteAsync);
     }
 
-    public sealed record MarkInput(Id DocumentId, int Page, string? Quote, string? Note, string? Visibility, Id[]? SharedWith);
+    public sealed record MarkInput(Id DocumentId, int Page, string? Quote, string? Note, string? Visibility, Id[]? SharedWith, Id? OrganizationId);
 
     /// <summary>Absent fields stay as they are; an empty note removes it.</summary>
-    public sealed record MarkChange(string? Note, string? Visibility, Id[]? SharedWith);
+    public sealed record MarkChange(string? Note, string? Visibility, Id[]? SharedWith, Id? OrganizationId);
 
     /// <summary>The marks <paramref name="viewer"/> can see, narrowed and ordered by <paramref name="shape"/>, in the answer's shape.</summary>
-    internal static async Task<List<MarkView>> VisibleAsync(KodexDbContext database, Id viewer, Func<IQueryable<Mark>, IQueryable<Mark>> shape, CancellationToken cancellationToken)
+    internal static async Task<List<MarkView>> VisibleAsync(KodexDbContext database, Organizations organizations, Id viewer, Func<IQueryable<Mark>, IQueryable<Mark>> shape, CancellationToken cancellationToken)
     {
         // Visibility first, so a limit in the shape counts only visible marks; the projection keeps the shape's order.
-        var marks = await shape(database.Set<Mark>().VisibleTo(database, viewer))
+        var marks = await shape(database.Set<Mark>().VisibleTo(database, viewer, await organizations.OfAsync(viewer, cancellationToken)))
             .Select(m => new MarkView(
                 m.Id,
                 m.DocumentId,
@@ -39,6 +39,7 @@ public static class MarksEndpoints
                 m.Note,
                 m.Visibility,
                 m.SharedWith,
+                m.OrganizationId,
                 new OwnerView(m.OwnerId, database.Set<Person>().Where(p => p.Id == m.OwnerId).Select(p => p.Name).First()),
                 m.OwnerId == viewer,
                 m.CreatedAt))
@@ -52,22 +53,22 @@ public static class MarksEndpoints
     /// <summary>What a list of marks needs to show the document without asking for it; <c>status</c> is <c>missing</c> once it is gone from the library.</summary>
     internal sealed record DocumentView(string? Designation, string Title, string Status);
 
-    internal sealed record MarkView(Id Id, Id DocumentId, DocumentView Document, int Page, string Quote, string? Note, string Visibility, Id[] SharedWith, OwnerView Owner, bool Mine, DateTimeOffset CreatedAt);
+    internal sealed record MarkView(Id Id, Id DocumentId, DocumentView Document, int Page, string Quote, string? Note, string Visibility, Id[] SharedWith, Id? OrganizationId, OwnerView Owner, bool Mine, DateTimeOffset CreatedAt);
 
-    private static async Task<IResult> ListAsync(string? document, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    private static async Task<IResult> ListAsync(string? document, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
         if (document is null)
         {
             // ponytail: all of them, so «Мои» and «Поделились со мной» are counted right; pages by tab once a person sees many thousands.
-            return Results.Json(await VisibleAsync(database, user.PersonId()!.Value, marks => marks.OrderByDescending(m => m.CreatedAt), cancellationToken));
+            return Results.Json(await VisibleAsync(database, organizations, user.PersonId()!.Value, marks => marks.OrderByDescending(m => m.CreatedAt), cancellationToken));
         }
         // An id that is no id names no document: nothing is marked there.
         return Id.TryParse(document, out var documentId)
-            ? Results.Json(await VisibleAsync(database, user.PersonId()!.Value, marks => marks.Where(m => m.DocumentId == documentId).OrderBy(m => m.Page).ThenBy(m => m.CreatedAt), cancellationToken))
+            ? Results.Json(await VisibleAsync(database, organizations, user.PersonId()!.Value, marks => marks.Where(m => m.DocumentId == documentId).OrderBy(m => m.Page).ThenBy(m => m.CreatedAt), cancellationToken))
             : Results.Json(Array.Empty<MarkView>());
     }
 
-    private static async Task<IResult> CreateAsync(MarkInput input, ClaimsPrincipal user, KodexDbContext database, TimeProvider time, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(MarkInput input, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, TimeProvider time, CancellationToken cancellationToken)
     {
         var pageCount = await database.Set<Document>().Where(d => d.Id == input.DocumentId && d.Status != Document.Missing)
             .Select(d => (int?)d.PageCount).FirstOrDefaultAsync(cancellationToken);
@@ -75,10 +76,10 @@ public static class MarksEndpoints
         {
             return NotFound();
         }
-        var visibility = input.Visibility ?? Visibility.Private;
-        var sharedWith = await Visibility.SharedWithAsync(database, visibility, input.SharedWith ?? [], cancellationToken);
+        var me = user.PersonId()!.Value;
+        var sharing = await Visibility.ResolveAsync(database, me, await organizations.OfAsync(me, cancellationToken), null, new(input.Visibility, input.SharedWith, input.OrganizationId), cancellationToken);
         if (input.Page < 1 || input.Page > pageCount || string.IsNullOrWhiteSpace(input.Quote) || input.Quote.Length > Mark.QuoteLength
-            || input.Note?.Length > Mark.NoteLength || sharedWith is null)
+            || input.Note?.Length > Mark.NoteLength || sharing is null)
         {
             return Invalid();
         }
@@ -89,9 +90,10 @@ public static class MarksEndpoints
             Page = input.Page,
             Quote = input.Quote,
             Note = string.IsNullOrEmpty(input.Note) ? null : input.Note,
-            OwnerId = user.PersonId()!.Value,
-            Visibility = visibility,
-            SharedWith = sharedWith,
+            OwnerId = me,
+            Visibility = sharing.Visibility,
+            SharedWith = sharing.SharedWith,
+            OrganizationId = sharing.OrganizationId,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -100,19 +102,16 @@ public static class MarksEndpoints
         return Results.Json(new { id = mark.Id }, statusCode: StatusCodes.Status201Created);
     }
 
-    private static async Task<IResult> ChangeAsync(string id, MarkChange change, ClaimsPrincipal user, KodexDbContext database, TimeProvider time, CancellationToken cancellationToken)
+    private static async Task<IResult> ChangeAsync(string id, MarkChange change, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, TimeProvider time, CancellationToken cancellationToken)
     {
-        var (mark, refusal) = await OwnAsync(id, user, database, cancellationToken);
+        var (mark, refusal) = await OwnAsync(id, user, database, organizations, cancellationToken);
         if (mark is null)
         {
             return refusal!;
         }
-        var visibility = change.Visibility ?? mark.Visibility;
-        // Only a new list is checked: someone on the kept one may have been removed since, and a note edit must not fail for it.
-        var sharedWith = change.SharedWith is null && visibility == Visibility.People
-            ? mark.SharedWith
-            : await Visibility.SharedWithAsync(database, visibility, change.SharedWith ?? [], cancellationToken);
-        if (change.Note?.Length > Mark.NoteLength || sharedWith is null)
+        var sharing = await Visibility.ResolveAsync(database, mark.OwnerId, await organizations.OfAsync(mark.OwnerId, cancellationToken),
+            new(mark.Visibility, mark.SharedWith, mark.OrganizationId), new(change.Visibility, change.SharedWith, change.OrganizationId), cancellationToken);
+        if (change.Note?.Length > Mark.NoteLength || sharing is null)
         {
             return Invalid();
         }
@@ -120,16 +119,17 @@ public static class MarksEndpoints
         {
             mark.Note = change.Note == "" ? null : change.Note;
         }
-        mark.Visibility = visibility;
-        mark.SharedWith = sharedWith;
+        mark.Visibility = sharing.Visibility;
+        mark.SharedWith = sharing.SharedWith;
+        mark.OrganizationId = sharing.OrganizationId;
         mark.UpdatedAt = time.GetUtcNow();
         await database.SaveChangesAsync(cancellationToken);
         return Results.NoContent();
     }
 
-    private static async Task<IResult> DeleteAsync(string id, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteAsync(string id, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
-        var (mark, refusal) = await OwnAsync(id, user, database, cancellationToken);
+        var (mark, refusal) = await OwnAsync(id, user, database, organizations, cancellationToken);
         if (mark is null)
         {
             return refusal!;
@@ -140,11 +140,11 @@ public static class MarksEndpoints
     }
 
     // A mark the caller cannot see is not found, so its existence does not leak; one they see but do not own is not theirs to change.
-    private static async Task<(Mark? Mark, IResult? Refusal)> OwnAsync(string id, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    private static async Task<(Mark? Mark, IResult? Refusal)> OwnAsync(string id, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
         var me = user.PersonId()!.Value;
         var mark = Id.TryParse(id, out var key)
-            ? await database.Set<Mark>().Where(m => m.Id == key).VisibleTo(database, me).FirstOrDefaultAsync(cancellationToken)
+            ? await database.Set<Mark>().Where(m => m.Id == key).VisibleTo(database, me, await organizations.OfAsync(me, cancellationToken)).FirstOrDefaultAsync(cancellationToken)
             : null;
         return mark is null ? (null, NotFound())
             : mark.OwnerId != me ? (null, Result.Fail("not-owner").ToProblem(StatusCodes.Status403Forbidden))

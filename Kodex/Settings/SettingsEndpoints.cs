@@ -16,11 +16,11 @@ public static class SettingsEndpoints
 
     public sealed record SettingsInput(string? Name, bool? AnonymousRead, string? SsoAccess, int? ScanMinutes);
 
-    private static async Task<IResult> ReadAsync(KodexDbContext database, CancellationToken cancellationToken)
+    private static async Task<IResult> ReadAsync(KodexDbContext database, IConfiguration configuration, CancellationToken cancellationToken)
     {
         // Straight from the table, not the cache: the admin edits what is stored.
         var settings = await database.Set<Settings>().AsNoTracking().SingleAsync(cancellationToken);
-        return Results.Json(new { name = settings.Name, anonymousRead = settings.AnonymousRead, ssoAccess = settings.SsoAccess, scanMinutes = settings.ScanMinutes });
+        return Results.Json(new { name = settings.Name, anonymousRead = settings.AnonymousRead, ssoAccess = settings.SsoAccess, scanMinutes = settings.ScanMinutes, organizations = Organizations.Enabled(configuration) });
     }
 
     private static async Task<IResult> SaveAsync(SettingsInput input, KodexDbContext database, IMemoryCache cache, CancellationToken cancellationToken)

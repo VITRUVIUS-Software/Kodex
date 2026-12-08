@@ -8,7 +8,8 @@ export type Visibility = 'private' | 'organization' | 'people' | 'everyone';
 export type DocumentStatus = 'indexed' | 'scan' | 'unsupported' | 'missing';
 
 export interface Info { name: string; version: string; documents: number; anonymousRead: boolean; sso: boolean; webSignIn: boolean }
-export interface Me { id: string; name: string; admin: boolean }
+/** `organizations`: where the person works; absent or null = the whole instance is one organization. */
+export interface Me { id: string; name: string; admin: boolean; organizations?: { id: string; name: string }[] | null }
 export interface PersonRef { id: string; name: string }
 
 export interface Hit {
@@ -58,6 +59,7 @@ export interface Mark {
   document: { designation: string | null; title: string; status: DocumentStatus };
   /** Person ids; filled for the owner only. */
   sharedWith: string[];
+  organizationId?: string | null;
   owner: PersonRef;
   mine: boolean;
   createdAt: string;
@@ -75,6 +77,7 @@ export interface Pack {
   mine: boolean;
   /** Filled for the owner only. */
   sharedWith: PersonRef[];
+  organizationId?: string | null;
   documents: PackDocument[];
 }
 
@@ -110,12 +113,12 @@ export interface AdminState {
   scanMinutes: number;
 }
 export interface Problem { path: string; entry: string | null; status: 'scan' | 'unsupported'; reason: string | null; indexedAt: string }
-export interface Settings { name: string; anonymousRead: boolean; ssoAccess: 'all' | 'list'; scanMinutes: number }
+export interface Settings { name: string; anonymousRead: boolean; ssoAccess: 'all' | 'list'; scanMinutes: number; /** Read only: organizations come from VITRUVIUS. */ organizations?: boolean }
 
-export interface MarkBody { documentId: string; page: number; quote: string; note?: string; visibility?: Visibility; sharedWith?: string[] }
-export interface MarkChange { note?: string; visibility?: Visibility; sharedWith?: string[] }
+export interface MarkBody { documentId: string; page: number; quote: string; note?: string; visibility?: Visibility; sharedWith?: string[]; organizationId?: string }
+export interface MarkChange { note?: string; visibility?: Visibility; sharedWith?: string[]; organizationId?: string }
 export interface PackBody { name: string; visibility?: Visibility; sharedWith?: string[] }
-export interface PackChange { name?: string; visibility?: Visibility; sharedWith?: string[] }
+export interface PackChange { name?: string; visibility?: Visibility; sharedWith?: string[]; organizationId?: string }
 export interface PersonBody { name: string; note?: string }
 export interface PersonChange { name?: string; note?: string; admin?: boolean; admitted?: boolean }
 export interface SearchOptions { limit?: number; pack?: string; section?: string; document?: string }

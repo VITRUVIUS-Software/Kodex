@@ -32,6 +32,9 @@
       <div class="value choice">
         <label><input type="radio" name="sso" aria-label="Всех с аккаунтом" [checked]="ssoAccess() === 'all'" (change)="set(ssoAccess, 'all')" />Всех с аккаунтом</label>
         <label><input type="radio" name="sso" aria-label="Только по списку в «Люди и ключи»" [checked]="ssoAccess() === 'list'" (change)="set(ssoAccess, 'list')" />Только по списку в «Люди и ключи»</label>
+        @if (ssoAccess() === 'all' && !organizations()) {
+          <p class="bad">Войдёт любой человек с аккаунтом VITRUVIUS. Он увидит список людей и всё, чем поделились с «Моей организацией»</p>
+        }
       </div>
     </div>
     <div class="row">

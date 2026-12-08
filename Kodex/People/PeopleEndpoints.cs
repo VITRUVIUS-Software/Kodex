@@ -28,17 +28,17 @@ public static class PeopleEndpoints
     /// <summary>Absent fields stay as they are.</summary>
     public sealed record PersonChange(string? Name, string? Note, bool? Admin, bool? Admitted);
 
-    private static async Task<IResult> MeAsync(ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    private static async Task<IResult> MeAsync(ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
         var id = user.PersonId()!.Value;
-        var me = await database.Set<Person>().Where(p => p.Id == id).Select(p => new { id = p.Id, name = p.Name, admin = p.Admin })
-            .SingleAsync(cancellationToken);
-        return Results.Json(me);
+        var mine = (await organizations.OfAsync(id, cancellationToken))?.Select(o => new { id = o.Id, name = o.Name });
+        var me = await database.Set<Person>().Where(p => p.Id == id).Select(p => new { p.Name, p.Admin }).SingleAsync(cancellationToken);
+        return Results.Json(new { id, name = me.Name, admin = me.Admin, organizations = mine });
     }
 
     // For the share picker: whom a mark or a pack can be shared with.
-    private static async Task<IResult> PeopleAsync(KodexDbContext database, CancellationToken cancellationToken) =>
-        Results.Json(await database.Set<Person>().Where(p => p.Admitted && !p.Removed).OrderBy(p => p.Name)
+    private static async Task<IResult> PeopleAsync(ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken) =>
+        Results.Json(await Visibility.Choosable(database, user.PersonId()!.Value, await organizations.OfAsync(user.PersonId(), cancellationToken)).OrderBy(p => p.Name)
             .Select(p => new { id = p.Id, name = p.Name }).ToListAsync(cancellationToken));
 
     // Those waiting first: the administrator opens the page to admit them.
