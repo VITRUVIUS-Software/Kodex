@@ -12,6 +12,8 @@ public sealed record NormHit(Id DocumentId, string? Designation, string Title, s
 /// <summary>Row as the database returns it; the id is mapped to <see cref="Id"/> afterwards.</summary>
 internal sealed record NormRow(Guid DocumentId, string? Designation, string Title, string Section, int? Page, string Snippet);
 
+internal sealed record SectionRow(string Section, int Count);
+
 /// <summary>Looks up norms: by designation first, then by words in the text. Only indexed documents: scans have no text, missing ones are gone.</summary>
 public static class NormsSearch
 {
@@ -53,18 +55,17 @@ public static class NormsSearch
         var inSection = section ?? "";
         var anyDocument = document is null;
         var take = Math.Clamp(limit ?? 20, 1, 50);
-        var key = Designations.Key(query);
-        var prefix = key.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        var (byKey, key, prefix, inner) = DesignationPattern(query);
 
-        var byDesignation = key.Trim('-').Length == 0 ? [] : await database.Database.SqlQuery<NormRow>($"""
+        var byDesignation = !byKey ? [] : await database.Database.SqlQuery<NormRow>($"""
             select d.id as document_id, d.designation as designation, d.title as title, d.section as section,
                    1 as page, d.title as snippet
             from kodex.documents d
-            where d.status = 'indexed' and d.designation_key like {prefix}
+            where d.status = 'indexed' and (d.designation_key like {prefix} or d.designation_key like {inner})
               and ({anyPack} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = d.id))
               and ({anySection} or d.section = {inSection})
               and ({anyDocument} or d.id = {documentId})
-            order by (d.designation_key = {key}) desc, d.designation_key
+            order by (d.designation_key = {key}) desc, (d.designation_key like {prefix}) desc, d.designation_key
             limit {take}
             """).ToListAsync(cancellationToken);
         // The weights in the vector put a title match above a body match.
@@ -91,21 +92,66 @@ public static class NormsSearch
         return Results.Json(byDesignation.Concat(byText).Take(take).Select(row => new NormHit(new Id(row.DocumentId), row.Designation, row.Title, row.Section, row.Page, Cut(row.Snippet))));
     }
 
-    /// <summary>The sections of indexed documents with their counts, for the search filter; <paramref name="pack"/> narrows them as in search.</summary>
-    public static async Task<IResult> SectionsAsync(string? pack, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    /// <summary>
+    /// The sections of indexed documents with their counts, for the search filter; <paramref name="pack"/> narrows them as in search,
+    /// and with <paramref name="q"/> only the documents the search finds are counted.
+    /// </summary>
+    public static async Task<IResult> SectionsAsync(string? q, string? pack, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
+    {
+        var query = q?.Trim() ?? "";
+        if (query.Length > MaxQuery)
+        {
+            return Result.Fail("query-invalid").ToProblem();
+        }
+        if (await PackAsync(pack, user, database, cancellationToken) is not { } packId)
+        {
+            return NotFound();
+        }
+        var anyPack = pack is null;
+        var anyText = query.Length == 0;
+        var (byKey, _, prefix, inner) = DesignationPattern(query);
+        return Results.Json(await database.Database.SqlQuery<SectionRow>($"""
+            select d.section as section, count(*)::int as count
+            from kodex.documents d
+            where d.status = 'indexed'
+              and ({anyPack} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = d.id))
+              and ({anyText} or ({byKey} and (d.designation_key like {prefix} or d.designation_key like {inner}))
+                or d.id in (select p.document_id from kodex.pages p where p.search @@ websearch_to_tsquery('russian', {query})))
+            group by d.section
+            order by d.section
+            """).ToListAsync(cancellationToken));
+    }
+
+    /// <summary>The documents of a section or a pack by designation, to look through without a query. Scans and unreadable files are listed too: the file can be opened.</summary>
+    public static async Task<IResult> ListAsync(string? pack, string? section, ClaimsPrincipal user, KodexDbContext database, CancellationToken cancellationToken)
     {
         if (await PackAsync(pack, user, database, cancellationToken) is not { } packId)
         {
             return NotFound();
         }
-        var documents = database.Set<Document>().Where(d => d.Status == Document.Indexed);
+        var documents = database.Set<Document>().Where(d => d.Status != Document.Missing);
         if (pack is not null)
         {
             var key = new Id(packId);
             documents = documents.Where(d => database.Set<PackDocument>().Any(e => e.PackId == key && e.DocumentId == d.Id));
         }
-        return Results.Json(await documents.GroupBy(d => d.Section).Select(g => new { section = g.Key, count = g.Count() })
-            .OrderBy(g => g.section).ToListAsync(cancellationToken));
+        if (section is not null)
+        {
+            documents = documents.Where(d => d.Section == section);
+        }
+        // ponytail: no paging, a library is about a thousand documents; page it when one has tens of thousands.
+        return Results.Json(await documents.OrderBy(d => d.DesignationKey == null).ThenBy(d => d.DesignationKey).ThenBy(d => d.Title)
+            .Select(d => new { id = d.Id, designation = d.Designation, title = d.Title, section = d.Section, status = d.Status }).ToListAsync(cancellationToken));
+    }
+
+    // A designation is found by its start ("СП РК 2.04") and, once the query has a number of some length, from any of its parts:
+    // people type "2.04-01" or "EN 1992-1-1", not the whole "СП РК EN 1992-1-1:2004/2011".
+    private static (bool Use, string Key, string Prefix, string Inner) DesignationPattern(string query)
+    {
+        var key = Designations.Key(query);
+        var escaped = key.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        var numbered = key.Length >= 3 && key.Any(char.IsDigit);
+        return (key.Trim('-').Length > 0, key, escaped, numbered ? "%-" + escaped : escaped);
     }
 
     // Guid.Empty for no pack; null when the pack does not exist or the caller cannot see it (the same answer for both).

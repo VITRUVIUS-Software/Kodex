@@ -145,6 +145,10 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         Assert.All(documents, d => Assert.Equal("pack.zip", d.Path));
         Assert.Equal(["pdf", "docx"], documents.Select(d => d.Format));
         Assert.All(documents, d => Assert.Equal("indexed", d.Status));
+        // Not "pack" twice: each is told apart by its own name, also when the next scan finds nothing changed.
+        Assert.Equal(["a", "b"], documents.Select(d => d.Title));
+        Assert.Equal(2, (await this.ScanAsync()).Unchanged);
+        Assert.Equal(["a", "b"], (await this.DocumentsAsync()).Select(d => d.Title));
     }
 
     [Fact]

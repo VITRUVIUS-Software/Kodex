@@ -150,6 +150,41 @@ public sealed class SearchTests : IAsyncLifetime
             sections.Select(s => (s!["section"]!.GetValue<string>(), s["count"]!.GetValue<int>())));
     }
 
+    [Theory]
+    [InlineData("78.51-1")]
+    [InlineData("EN 78.51")]
+    [InlineData("СП РК EN 78.51-1")]
+    public async Task A_designation_is_found_by_its_number_alone(string query)
+    {
+        var wanted = this.Folder.Add(LibraryFolder.Sp, 10, 51, "СП РК EN 78.51-1:2077", "Нужный", "051.docx", LibraryFolder.Docx([$"Текст {Guid.NewGuid()}"]));
+        this.Folder.Add(LibraryFolder.Sp, 10, 52, "СП РК 178.51-1-2077", "Другой", "052.docx", LibraryFolder.Docx([$"Текст {Guid.NewGuid()}"]));
+        await this.ScanAsync();
+
+        var hits = await this.library.SearchAsync(query);
+
+        Assert.Equal(await this.library.IdOf(wanted), hits[0]!["documentId"]!.GetValue<string>());
+        Assert.DoesNotContain(hits, h => h!["title"]!.GetValue<string>() == "Другой");
+    }
+
+    [Fact]
+    public async Task Sections_count_what_a_query_finds_and_a_section_lists_its_documents()
+    {
+        var word = Word("василёк");
+        this.Folder.Add(LibraryFolder.Sp, 10, 61, "СП РК 77.62-1-2077", "Второй", "061.docx", LibraryFolder.Docx([$"Текст и {word} {Guid.NewGuid()}"]));
+        this.Folder.Add(LibraryFolder.Sp, 10, 62, "СП РК 77.61-1-2077", "Первый", "062.docx", LibraryFolder.Docx([$"Текст {Guid.NewGuid()}"]));
+        this.Folder.AddUnlisted(Path.Combine("Сканы", "СП РК 77.63-1-2077 Скан.pdf"), LibraryFolder.Pdf("", ""));
+        await this.ScanAsync();
+        const string sp = "Свод правил Республики Казахстан (СП РК)";
+
+        var found = Assert.Single(await this.ReadAsync($"/api/norms/sections?q={Uri.EscapeDataString(word)}"))!;
+        Assert.Equal((sp, 1), (found["section"]!.GetValue<string>(), found["count"]!.GetValue<int>()));
+        Assert.Equal(1, Assert.Single(await this.ReadAsync("/api/norms/sections?q=77.61-1"))!["count"]!.GetValue<int>());
+
+        var listed = await this.ReadAsync($"/api/norms/documents?section={Uri.EscapeDataString(sp)}");
+        Assert.Equal(["Первый", "Второй"], listed.Select(d => d!["title"]!.GetValue<string>()));
+        Assert.Equal("scan", Assert.Single(await this.ReadAsync($"/api/norms/documents?section={Uri.EscapeDataString("Сканы")}"))!["status"]!.GetValue<string>());
+    }
+
     private async Task<System.Text.Json.Nodes.JsonArray> ReadAsync(string path)
     {
         using var response = await this.library.GetAsync(path);

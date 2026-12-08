@@ -26,6 +26,18 @@ public sealed class DesignationsTests
     public void Parse_finds_the_designation_at_the_start(string title, string? expected) =>
         Assert.Equal(expected, Designations.Parse(title));
 
+    [Theory]
+    [InlineData("МСН 2.04-02-2004 ТЕПЛОВАЯ ЗАЩИТА ЗДАНИЙ", "МСН 2.04-02-2004", "Тепловая защита зданий")]
+    [InlineData("МСН 2.02-05-2000* СТОЯНКИ АВТОМОБИЛЕЙ", "МСН 2.02-05-2000", "Стоянки автомобилей")]
+    [InlineData("ПРОЕКТИРОВАНИЕ СТАЛЬНЫХ КОНСТРУКЦИЙ Часть 1-2. Общие правила", "СП РК EN 1993-1-2", "Проектирование стальных конструкций Часть 1-2. Общие правила")]
+    [InlineData("СТРОИТЕЛЬНАЯ ТЕРМИНОЛОГИЯ. ТЕХНОЛОГИЯ И ОРГАНИЗАЦИЯ ДЛЯ ЖКХ", null, "Строительная терминология. Технология и организация для ЖКХ")]
+    [InlineData("ПРАВИЛА РЕСПУБЛИКИ КАЗАХСТАН", null, "Правила Республики Казахстан")]
+    [InlineData("АГСК-1. ПЕРЕЧЕНЬ нормативных правовых актов", null, "АГСК-1. Перечень нормативных правовых актов")]
+    [InlineData("Методика института КАЗНИИСА для МЧС", null, "Методика института КАЗНИИСА для МЧС")]
+    [InlineData("ГОСТ 26633-2015", "ГОСТ 26633-2015", "ГОСТ 26633-2015")]
+    public void Titles_are_readable(string title, string? designation, string expected) =>
+        Assert.Equal(expected, Titles.Readable(title, designation));
+
     [Fact]
     public void Key_folds_latin_lookalikes_and_spaces()
     {

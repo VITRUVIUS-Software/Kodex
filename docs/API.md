@@ -83,7 +83,7 @@ What the sign-in page shows.
 
 The filters combine.
 
-Answer: an array of hits, at most `limit`. First the documents whose designation starts with `q` (spelling noise ignored: `ГОСТ 26633` finds `ГОСТ 26633-2015`; an exact match first), then pages that contain the words, best first (Russian stemming; PostgreSQL web search syntax: `"phrase"`, `-word`, `or`). Only indexed documents. A document can appear in both parts.
+Answer: an array of hits, at most `limit`. First the documents whose designation starts with `q` (spelling noise ignored: `ГОСТ 26633` finds `ГОСТ 26633-2015`; an exact match first) or, when `q` has a number, holds it from one of its parts (`1992-1-1` finds `СП РК EN 1992-1-1:2004/2011`), then pages that contain the words, best first (Russian stemming; PostgreSQL web search syntax: `"phrase"`, `-word`, `or`). Only indexed documents. A document can appear in both parts.
 
 ```json
 [
@@ -96,15 +96,23 @@ Answer: an array of hits, at most `limit`. First the documents whose designation
 - `page` is 1 for a designation hit.
 - `snippet`: up to 300 characters of plain text. A hit is between U+E000 and U+E001; everything else is text as it is in the norm (it may contain `<` or `&`) and must never be fed to an HTML renderer.
 
-### `GET /api/norms/sections?pack=` — reader
+### `GET /api/norms/sections?q=&pack=` — reader
 
-The sections of indexed documents, for the search filter, by name. `pack` narrows them to that pack's documents, as in search (`404 not-found` for a pack that does not exist or the caller cannot see).
+The sections of indexed documents, for the search filter, by name. `pack` narrows them to that pack's documents, as in search (`404 not-found` for a pack that does not exist or the caller cannot see). With `q` only the documents the search finds are counted, all of them, not the first `limit`; longer than 200 characters: `400 query-invalid`.
 
 ```json
 [ { "section": "Бетоны", "count": 41 } ]
 ```
 
 A section is the first-level folder (or the catalogue's group, or a sidecar's `section`); `""` for files at the top of the library.
+
+### `GET /api/norms/documents?section=&pack=` — reader
+
+The documents of a section, of a pack, or all of them, by designation, then by title; scans and unreadable files included. A pack that does not exist or the caller cannot see: `404 not-found`.
+
+```json
+[ { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "Бетоны", "status": "indexed" } ]
+```
 
 ### `GET /api/norms/documents/{id}` — reader
 
