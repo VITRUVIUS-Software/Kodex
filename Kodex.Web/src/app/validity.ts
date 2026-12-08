@@ -11,7 +11,8 @@ export function validityText(validity: Validity | undefined, replacedBy: string 
 /** The tag beside a designation in lists: short, the replacement in its title. */
 @Component({
   selector: 'kdx-validity',
-  template: `@if (text(validity(), replacedBy()); as t) {<span class="validity" [title]="t">{{ validity() === 'replaced' ? 'заменён' : 'отменён' }}</span>}`,
+  // The replacement is in the title for the mouse and in the label for everyone else.
+  template: `@if (text(validity(), replacedBy()); as t) {<span class="validity" role="note" [title]="t" [attr.aria-label]="t">{{ validity() === 'replaced' ? 'заменён' : 'отменён' }}</span>}`,
   host: { style: 'display: contents' },
 })
 export class ValidityTag {

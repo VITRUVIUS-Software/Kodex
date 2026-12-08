@@ -494,6 +494,33 @@ describe('Document page', () => {
       await click(button('В пак'));
       expect(menuItems().map((i) => i.textContent?.trim())).toEqual(['Для всех']);
     });
+
+    it('says a replaced norm under its title, with a link to the replacement', async () => {
+      state.doc = doc({ validity: 'replaced', replacedBy: 'СП РК 2', replacedById: 'd2', validityNote: 'Приказ № 1', validitySetAt: '2026-12-01T10:00:00Z' });
+      await open('/documents/d1');
+      const banner = page.querySelector('.no-force')!;
+      expect(banner.textContent).toContain('Заменён');
+      expect(banner.textContent).toContain('Приказ № 1');
+      expect(banner.querySelector('a')?.getAttribute('href')).toBe('/documents/d2');
+      expect(button('Статус действия')).toBeUndefined();
+    });
+
+    it('lets an administrator mark the document withdrawn', async () => {
+      await open('/documents/d1', { ...me, admin: true });
+      expect(page.querySelector('.no-force')).toBeNull();
+      await click(button('Статус действия'));
+      const dialog = document.body.querySelector('.validity-form') as HTMLFormElement;
+      (dialog.querySelectorAll('input[type=radio]')[2] as HTMLInputElement).click();
+      await settle();
+      dialog.querySelector('button[type=submit]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await settle();
+      const put = http.expectOne((r) => r.method === 'PUT' && r.url === '/api/norms/documents/d1/validity');
+      expect(put.request.body).toEqual({ validity: 'withdrawn', replacedBy: '', note: '' });
+      put.flush(doc({ validity: 'withdrawn' }));
+      await settle();
+      expect(page.querySelector('.no-force')?.textContent).toContain('Отменён');
+      expect(document.body.querySelector('.validity-form')).toBeNull();
+    });
   });
 
   describe('marking', () => {

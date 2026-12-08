@@ -417,6 +417,9 @@ public sealed class LibraryScanner
         document.PageCount = extraction.Pages.Count;
     }
 
+    private static readonly string[] ValidityProperties =
+        [nameof(Document.Validity), nameof(Document.ReplacedBy), nameof(Document.ValidityNote), nameof(Document.ValiditySetBy), nameof(Document.ValiditySetAt)];
+
     // One transaction per document, so a failure leaves no document with half its pages.
     // Null pages keep the text and only rebuild the search vector, whose designation and title parts may have changed.
     private async Task WriteAsync(Document document, IReadOnlyList<string>? pages, CancellationToken cancellationToken)
@@ -424,6 +427,12 @@ public sealed class LibraryScanner
         if (this.database.Entry(document).State == EntityState.Detached)
         {
             this.database.Update(document);
+            // The scan read the row at its start; an administrator may have set the validity since. The scan never writes it.
+            var entry = this.database.Entry(document);
+            foreach (var property in ValidityProperties)
+            {
+                entry.Property(property).IsModified = false;
+            }
         }
         await using var transaction = await this.database.Database.BeginTransactionAsync(cancellationToken);
         // Changes are accepted only after the commit: after a rollback the row is still pending and can be saved again.

@@ -191,7 +191,7 @@
         <p class="bad" role="alert">{{ validityProblem() }}</p>
       }
       <div class="actions">
-        <button type="submit" class="btn primary" [disabled]="e.validity === 'replaced' && !e.replacedBy.trim()">Сохранить</button>
+        <button type="submit" class="btn primary" [disabled]="savingValidity() || (e.validity === 'replaced' && !e.replacedBy.trim())">Сохранить</button>
         <button type="button" class="btn" (click)="editing.set(null)">Отмена</button>
       </div>
     </form>

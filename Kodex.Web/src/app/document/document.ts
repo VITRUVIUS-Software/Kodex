@@ -61,6 +61,7 @@ export class DocumentPage {
   /** The administrator's «Статус действия» form; null while it is closed. */
   protected readonly editing = signal<{ validity: Validity; replacedBy: string; note: string } | null>(null);
   protected readonly validityProblem = signal('');
+  protected readonly savingValidity = signal(false);
   protected readonly validityOptions: readonly { id: Validity; label: string }[] = [
     { id: 'in-force', label: 'Действует' },
     { id: 'replaced', label: 'Заменён' },
@@ -359,13 +360,18 @@ export class DocumentPage {
   protected saveValidity(): void {
     const d = this.doc();
     const e = this.editing();
-    if (!d || !e) return;
+    if (!d || !e || this.savingValidity()) return;
+    this.savingValidity.set(true);
     this.api.setValidity(d.id, { validity: e.validity, replacedBy: e.replacedBy, note: e.note }).subscribe({
       next: (card) => {
+        this.savingValidity.set(false);
         this.doc.set(card);
         this.editing.set(null);
       },
-      error: (err) => this.validityProblem.set(errorText(err)),
+      error: (err) => {
+        this.savingValidity.set(false);
+        this.validityProblem.set(errorText(err));
+      },
     });
   }
 
