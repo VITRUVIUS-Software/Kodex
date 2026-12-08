@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { catchError, firstValueFrom, from, switchMap, throwError } from 'rxjs';
+import { firstValueFrom, map, of, switchMap } from 'rxjs';
 
 // Shapes of docs/API.md, one interface per object. That file is the contract.
 
@@ -21,6 +21,8 @@ export interface Hit {
   snippet: string;
 }
 export interface Section { section: string; count: number }
+/** A row of a section's list. */
+export interface ListedDocument { id: string; designation: string | null; title: string; section: string; status: 'indexed' | 'scan' | 'unsupported' }
 
 export interface NormDocument {
   id: string;
@@ -133,6 +135,13 @@ export function fileNameOf(header: string | null): string | null {
   return (plain?.[1] ?? plain?.[2])?.trim() || null;
 }
 
+/** Any of the words instead of all of them; null when there is nothing to loosen (one word, or the query has operators of its own). */
+export function anyWord(q: string): string | null {
+  const words = q.split(/\s+/).filter(Boolean);
+  const loose = words.join(' or ');
+  return words.length < 2 || loose.length > 200 || /["]|(^|\s)(-|or\s)/i.test(q) ? null : loose;
+}
+
 /** Ids go into URL paths encoded. */
 const u = encodeURIComponent;
 
@@ -158,14 +167,19 @@ export class Api {
   search(q: string, options: SearchOptions = {}) {
     return this.http.get<Hit[]>('/api/norms/search', { params: query({ q, ...options }) });
   }
-  sections(pack?: string) { return this.http.get<Section[]>('/api/norms/sections', { params: query({ pack }) }); }
+  /** All the words; when they are nowhere together, any of them (`loose`). */
+  searchAny(q: string, options: SearchOptions = {}) {
+    const any = anyWord(q);
+    return this.search(q, options).pipe(
+      switchMap((hits) => (hits.length || !any ? of({ hits, loose: false }) : this.search(any, options).pipe(map((hits) => ({ hits, loose: true }))))),
+    );
+  }
+  /** With `q`, only the documents the search finds are counted. */
+  sections(options: { pack?: string; q?: string } = {}) { return this.http.get<Section[]>('/api/norms/sections', { params: query(options) }); }
+  documents(section: string) { return this.http.get<ListedDocument[]>('/api/norms/documents', { params: query({ section }) }); }
   document(id: string) { return this.http.get<NormDocument>(`/api/norms/documents/${u(id)}`); }
   page(id: string, page: number) { return this.http.get<Page>(`/api/norms/documents/${u(id)}/pages/${page}`); }
   /** The file needs the key in a header, so it is fetched and saved, not linked. */
-  file(id: string) {
-    return this.http.get(`/api/norms/documents/${u(id)}/file`, { responseType: 'blob' })
-      .pipe(catchError((e) => from(readable(e)).pipe(switchMap((r) => throwError(() => r)))));
-  }
   downloadFile(id: string) { return this.save(`/api/norms/documents/${u(id)}/file`, 'document'); }
 
   // Marks and favourites

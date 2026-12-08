@@ -70,6 +70,8 @@ if (authority?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true
 // reaches open tabs on their next load; the hashed files keep the default.
 var web = new StaticFileOptions
 {
+    // Fonts and character maps of the PDF viewer (.pfb, .bcmap) have no type of their own; everything in wwwroot is ours to serve.
+    ServeUnknownFileTypes = true,
     OnPrepareResponse = file =>
     {
         if (file.File.Name == "index.html")

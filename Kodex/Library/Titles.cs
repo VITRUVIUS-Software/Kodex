@@ -28,6 +28,11 @@ public static partial class Titles
         {
             title = rest;
         }
+        if (title.Contains('»') && !title.Contains('«'))
+        {
+            // "Строительная климатология»(изм 13.05.25)": half a pair of quotes, as the catalogue has it.
+            title = title.Replace("»(", " (").Replace("»", "").Trim();
+        }
         // Shouting starts at the first word; one abbreviation inside an ordinary title is left alone.
         var words = Word().Matches(title);
         if (words.Count == 0 || !Capitals(words[0].Value) || !words.Any(w => w.Length >= LongWord && Capitals(w.Value)))

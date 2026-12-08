@@ -4,6 +4,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, firstValueFrom, throwError } from 'rxjs';
 import { Api, Info, Me } from './api';
+import { RecentDocuments } from './recent';
 
 const KEY = 'kodex.key';
 
@@ -11,6 +12,7 @@ const KEY = 'kodex.key';
 @Injectable({ providedIn: 'root' })
 export class Session {
   private readonly api = inject(Api);
+  private readonly recent = inject(RecentDocuments);
   private readonly _info = signal<Info | null>(null);
   private readonly _me = signal<Me | null>(null);
   private readonly _waiting = signal(false);
@@ -78,6 +80,8 @@ export class Session {
 
   signOut(): void {
     localStorage.removeItem(KEY);
+    // The next person at this computer does not see what was read.
+    this.recent.clear();
     this._me.set(null);
     this._waiting.set(false);
   }

@@ -25,6 +25,12 @@ export class App {
   /** The search box shows the query of the page it is on. */
   protected readonly query = computed(() => this.router.parseUrl(this.url()).queryParams['q'] ?? '');
 
+  /** The start page has the search box itself. */
+  protected readonly home = computed(() => {
+    const { root, queryParams } = this.router.parseUrl(this.url());
+    return root.children['primary']?.toString() === 'search' && !queryParams['q']?.trim() && !queryParams['section'];
+  });
+
   protected readonly initials = computed(() =>
     (this.session.me()?.name ?? '')
       .split(/\s+/)
