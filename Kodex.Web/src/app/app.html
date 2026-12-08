@@ -47,7 +47,7 @@
       <div class="who">
         @if (session.me(); as me) {
           <button type="button" class="chip" (click)="popup.toggle($event)" aria-haspopup="true">
-            <span class="ini">{{ initials() }}</span>{{ me.name }}
+            <span class="ini">{{ initials() }}</span><span class="name" [title]="me.name">{{ me.name }}</span>
           </button>
           <p-menu #popup [model]="menu()" [popup]="true" appendTo="body" />
         } @else {

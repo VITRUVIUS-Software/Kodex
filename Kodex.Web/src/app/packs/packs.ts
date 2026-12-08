@@ -62,7 +62,7 @@ export class Packs {
     if (!p) return [];
     if (p.visibility === 'everyone') return ['Все'];
     if (!p.mine) return [p.owner?.name ?? ''];
-    return ['Вы — владелец', ...(p.visibility === 'organization' ? ['Организация'] : p.sharedWith.map((x) => x.name))];
+    return ['Вы — владелец', ...(p.visibility === 'organization' ? [this.session.organizationName(p.organizationId)] : p.sharedWith.map((x) => x.name))];
   });
 
   protected readonly plural = plural;

@@ -33,10 +33,12 @@ header nav {
 .who { margin-left: auto; display: flex; align-items: center; }
 .chip {
   display: flex; align-items: center; gap: 8px; padding: 4px; border: 0; background: none; color: var(--kdx-ink); font: inherit; cursor: pointer;
+  // From VITRUVIUS the name is an address, often a long one.
+  .name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 .ini {
   display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; box-sizing: border-box;
-  border: 1px solid var(--kdx-ink); font: 500 11px var(--kdx-mono);
+  flex: none; border: 1px solid var(--kdx-ink); font: 500 11px var(--kdx-mono);
 }
 .reader { display: block; padding: var(--kdx-gutter); }
 

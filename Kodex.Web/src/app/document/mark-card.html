@@ -20,7 +20,7 @@
     } @else {
       <a class="caps" [routerLink]="[]" [queryParams]="{ page: m.page }" queryParamsHandling="merge">стр. {{ m.page }}</a>
     }
-    <span class="vis"><i class="pi {{ visibilities[m.visibility].icon }}"></i>{{ visibilities[m.visibility].label }}</span>
+    <span class="vis"><i class="pi {{ visibilities[m.visibility].icon }}"></i>{{ m.visibility === 'organization' ? session.organizationName(m.organizationId) : visibilities[m.visibility].label }}</span>
   </div>
   @if (m.page === page() && missing()) {
     <p class="gone">нет на странице</p>

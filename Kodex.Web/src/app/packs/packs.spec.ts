@@ -248,6 +248,11 @@ describe('Packs page', () => {
       expect(await sees('m1')).toBe('Видят: Вы — владелец Организация');
     });
 
+    it('which organization, when they come from VITRUVIUS', async () => {
+      packs[0] = { ...packs[0], visibility: 'organization', organizationId: 'b' };
+      expect(await sees('m1', { ...me, organizations: [{ id: 'a', name: 'Альфа' }, { id: 'b', name: 'Бета' }] })).toBe('Видят: Вы — владелец Бета');
+    });
+
     it('everyone', async () => expect(await sees('e1')).toBe('Видят: Все'));
 
     it('the owner of someone else\'s pack', async () => expect(await sees('s1')).toBe('Видят: Ержанов Т.'));

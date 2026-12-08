@@ -4,6 +4,7 @@ import { ConfirmationService } from 'primeng/api';
 import { ConfirmPopup } from 'primeng/confirmpopup';
 import { Api, Mark, Visibility } from '../api';
 import { errorText } from '../errors';
+import { Session } from '../session';
 import { Share, SharePicker } from '../share-picker';
 
 const visibilities: Record<Visibility, { label: string; icon: string }> = {
@@ -31,6 +32,7 @@ export class MarkCard {
   private readonly api = inject(Api);
   private readonly confirmation = inject(ConfirmationService);
   private readonly router = inject(Router);
+  protected readonly session = inject(Session);
 
   readonly mark = input.required<Mark>();
   /** The page being read; null when the card stands outside a document page. */

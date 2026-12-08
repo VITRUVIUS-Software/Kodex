@@ -28,6 +28,11 @@ export class Session {
   /** The same for a person who came through VITRUVIUS. */
   readonly waitingVitruvius = this._waitingVitruvius.asReadonly();
 
+  /** What to call the organization something is shared with; the person may have left it, and an organization's own Kodex has none. */
+  organizationName(id?: string | null): string {
+    return this._me()?.organizations?.find((o) => o.id === id)?.name ?? 'Организация';
+  }
+
   /** The stored key; storage is the one place it lives. */
   key(): string | null {
     return localStorage.getItem(KEY);
