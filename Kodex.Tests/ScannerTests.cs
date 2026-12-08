@@ -165,6 +165,17 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task A_cut_docx_in_a_zip_is_called_damaged_not_an_archive()
+    {
+        var cut = LibraryFolder.Zip(("word/document.xml", new byte[500]))[..^30];
+        this.folder.AddUnlisted("pack.zip", LibraryFolder.Zip(("СП РК 1.01-1-2077.docx", cut), ("inner.zip", LibraryFolder.Zip(("a.txt", new byte[5])))));
+
+        await this.ScanAsync();
+
+        Assert.Equal(["archives inside archives are not unpacked", "the file is damaged"], (await this.DocumentsAsync()).Select(d => d.Reason!).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Empty_library_changes_nothing()
     {
         this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));

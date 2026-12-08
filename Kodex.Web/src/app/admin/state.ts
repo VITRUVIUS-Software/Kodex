@@ -22,6 +22,7 @@ const reasons: Record<string, string> = {
   'no text layer': 'Нет текстового слоя. Положите рядом версию с текстом.',
   'RAR archives are not unpacked': 'RAR не распаковывается — замените на ZIP',
   'archives inside archives are not unpacked': 'Архив внутри архива глубже одного уровня',
+  'the file is damaged': 'Файл повреждён — скачайте его у источника заново',
   'soffice could not convert the file': 'LibreOffice не смог открыть файл',
   'the text is too large for the search index': 'Текст слишком большой для поиска',
 };

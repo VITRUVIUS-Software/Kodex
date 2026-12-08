@@ -219,6 +219,8 @@ public sealed class LibraryScanner
         var info = new FileInfo(path);
         var size = info.Length;
         var modified = Stamp(info.LastWriteTimeUtc);
+        // Rows left under a garbled name are replaced for good: counted here, they would have the archive read again on every pass.
+        existing = existing.Where(d => d.Status != Document.Missing || !Archives.Garbled(d.Entry)).ToList();
         if (existing.Count > 0 && existing.All(d => d.Status != Document.Missing && d.Size == size && d.Modified == modified && !Archives.Garbled(d.Entry)))
         {
             // The file is the same, but its sidecar or the catalogue may have been corrected since.
@@ -264,7 +266,7 @@ public sealed class LibraryScanner
             return;
         }
         var extraction = format == TextExtraction.Zip
-            ? Extraction.Refused(Extraction.Unsupported, "archives inside archives are not unpacked")
+            ? Extraction.Refused(Extraction.Unsupported, (entry ?? relative).EndsWith(".docx", StringComparison.OrdinalIgnoreCase) ? "the file is damaged" : "archives inside archives are not unpacked")
             : TextExtraction.Pages(file);
         await this.SaveAsync(relative, entry, meta, sha, format, size, modified, extraction, cancellationToken);
     }

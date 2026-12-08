@@ -26,6 +26,8 @@ export class MarkPanel {
   readonly marks = input.required<Mark[]>();
   /** Ids of the marks of this page whose quote is not in its text. */
   readonly missing = input.required<ReadonlySet<string>>();
+  /** A scan and an unread file have no text to select. */
+  readonly selectable = input(true);
   readonly draft = model<Draft | null>(null);
   /** A mark was added, changed or deleted. */
   readonly changed = output();

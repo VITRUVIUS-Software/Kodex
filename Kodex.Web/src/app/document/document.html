@@ -111,7 +111,7 @@
                 @if (d.status === 'scan') {
                   <p><b>Скан.</b> В файле только изображения страниц, текста для чтения нет.</p>
                 } @else {
-                  <p><b>Файл не прочитан.</b> {{ d.reason }}</p>
+                  <p><b>Файл можно только скачать.</b> {{ d.reason === 'the file is damaged' ? 'Он повреждён и может не открыться.' : d.format === 'rar' || d.format === 'zip' ? 'Это архив: Kodex не открывает его сам.' : d.reason }}</p>
                 }
                 <button type="button" (click)="download()">Скачать оригинал</button>
               </div>
@@ -143,6 +143,6 @@
   </section>
 
   @if (session.signedIn() && doc()) {
-    <kdx-mark-panel [documentId]="doc()!.id" [page]="n()" [marks]="marks()" [missing]="missing()" [(draft)]="draft" (changed)="changed()" />
+    <kdx-mark-panel [documentId]="doc()!.id" [page]="n()" [marks]="marks()" [missing]="missing()" [selectable]="doc()!.status === 'indexed'" [(draft)]="draft" (changed)="changed()" />
   }
 </div>

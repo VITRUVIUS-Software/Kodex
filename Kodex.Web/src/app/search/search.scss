@@ -48,6 +48,11 @@ ul { margin: 0; padding: 0; list-style: none; }
   input { width: 360px; height: 40px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--kdx-line); background: var(--kdx-surface); color: var(--kdx-ink); font: inherit; border-radius: 0; }
 }
 
+@media (max-width: 700px) {
+  .docs a { grid-template-columns: 1fr; gap: 4px; }
+  .narrow { flex-wrap: wrap; }
+}
+
 .layout { display: grid; grid-template-columns: 240px minmax(0, 860px); gap: 40px; max-width: 1140px; margin: 0 auto; }
 .filters {
   section { margin-bottom: 28px; }
