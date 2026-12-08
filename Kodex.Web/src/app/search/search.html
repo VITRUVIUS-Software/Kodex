@@ -75,7 +75,7 @@
             <a [routerLink]="['/documents', d.id]">
               <span class="des">{{ d.designation }}</span><span class="name">{{ d.title }}</span>
               @if (d.status !== 'indexed') {
-                <span class="at">{{ d.status === 'scan' ? 'скан, поиск по тексту не работает' : 'файл не прочитан' }}</span>
+                <span class="at">{{ d.status === 'scan' ? 'скан, в поиск не входит' : 'можно только скачать' }}</span>
               }
             </a>
           </li>
@@ -143,7 +143,7 @@
             <article>
               <div class="head">
                 <a class="title" [routerLink]="['/documents', g.documentId]" [queryParams]="{ q: q() }">
-                  <span class="des">{{ g.designation }}</span>{{ g.title }}
+                  @if (g.designation) {<span class="des">{{ g.designation }}</span>}{{ g.title }}
                 </a>
                 @if (session.signedIn()) {
                   <button

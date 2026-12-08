@@ -219,7 +219,7 @@ public sealed class LibraryScanner
         var info = new FileInfo(path);
         var size = info.Length;
         var modified = Stamp(info.LastWriteTimeUtc);
-        if (existing.Count > 0 && existing.All(d => d.Status != Document.Missing && d.Size == size && d.Modified == modified))
+        if (existing.Count > 0 && existing.All(d => d.Status != Document.Missing && d.Size == size && d.Modified == modified && !Archives.Garbled(d.Entry)))
         {
             // The file is the same, but its sidecar or the catalogue may have been corrected since.
             foreach (var row in existing)
@@ -275,7 +275,7 @@ public sealed class LibraryScanner
         ZipArchive archive;
         try
         {
-            archive = ZipFile.OpenRead(path);
+            archive = Archives.Open(path);
         }
         catch (InvalidDataException e)
         {

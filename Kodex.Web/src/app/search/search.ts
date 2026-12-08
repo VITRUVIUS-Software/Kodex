@@ -128,7 +128,7 @@ export class Search {
       .pipe(
         map((p) => ({ q: (p.get('q') ?? '').trim(), pack: p.get('pack') ?? undefined })),
         distinctUntilChanged((a, b) => a.q === b.q && a.pack === b.pack),
-        switchMap((options) => this.api.sections(options).pipe(catchError(() => of([] as Section[])))),
+        switchMap((options) => this.api.sectionsAny(options).pipe(catchError(() => of([] as Section[])))),
         takeUntilDestroyed(),
       )
       .subscribe((sections) => this.counted.set(sections));

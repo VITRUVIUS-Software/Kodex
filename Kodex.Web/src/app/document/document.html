@@ -25,7 +25,7 @@
         <div class="found">
           @for (h of hits; track $index) {
             <!-- one line: whitespace around an interpolation would show as spaces in the norm's text -->
-            <button type="button" [class.here]="h.page === n()" [attr.aria-current]="h.page === n() ? 'true' : null" (click)="go(h.page)"><span class="mono">стр. {{ h.page }}</span><span class="snippet">@for (part of snippetParts(h.snippet); track $index) {@if (part.hit) {<b>{{ part.text }}</b>} @else {{{ part.text }}}}</span></button>
+            <button type="button" [class.here]="h.page === n()" [attr.aria-current]="h.page === n() ? 'true' : null" (click)="go(h.page)"><span class="mono">стр. {{ h.page }}</span><span class="snippet">@for (part of nearHit(h.snippet); track $index) {@if (part.hit) {<b>{{ part.text }}</b>} @else {{{ part.text }}}}</span></button>
           } @empty {
             <p>В документе не нашлось.</p>
           }

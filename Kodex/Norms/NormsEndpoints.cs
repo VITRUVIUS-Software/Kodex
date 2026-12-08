@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Security.Claims;
 using Kodex.Library;
 using Kodex.Marks;
@@ -73,7 +72,7 @@ public static class NormsEndpoints
                 return Results.Stream(stream, contentType, name, File.GetLastWriteTimeUtc(path), enableRangeProcessing: true);
             }
             // An entry is unpacked on the fly (the library is read-only); the archive stays open until the response is sent.
-            var archive = ZipFile.OpenRead(path);
+            var archive = Archives.Open(path);
             http.Response.RegisterForDispose(archive);
             // The declared size can lie, as in the scanner: stop at what it promised, and never past the scanner's limit.
             return archive.GetEntry(document.Entry) is { } entry

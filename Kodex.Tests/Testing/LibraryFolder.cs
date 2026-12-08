@@ -97,10 +97,13 @@ public sealed class LibraryFolder : IDisposable
     public static byte[] Html(IEnumerable<string> paragraphs) =>
         Encoding.UTF8.GetBytes("<!doctype html><meta charset=\"utf-8\"><title>t</title><body>" + string.Concat(paragraphs.Select(p => $"<p>{p}</p>")) + "</body>");
 
-    public static byte[] Zip(params (string Name, byte[] Content)[] entries)
+    public static byte[] Zip(params (string Name, byte[] Content)[] entries) => Zip(null, entries);
+
+    /// <summary>With an encoding, names are written in it and without the UTF-8 flag, as Windows packs a folder.</summary>
+    public static byte[] Zip(System.Text.Encoding? names, params (string Name, byte[] Content)[] entries)
     {
         using var stream = new MemoryStream();
-        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, true))
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, true, names))
         {
             foreach (var (name, content) in entries)
             {

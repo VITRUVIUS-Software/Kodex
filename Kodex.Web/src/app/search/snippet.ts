@@ -14,6 +14,14 @@ export function snippetParts(s: string): { text: string; hit: boolean }[] {
   return parts;
 }
 
+/** The parts from a little before the first hit: in a narrow list the start of a long snippet would hide it. */
+export function nearHit(s: string, before = 30): { text: string; hit: boolean }[] {
+  const parts = snippetParts(s);
+  const [first, ...rest] = parts;
+  if (!first || first.hit || !rest.length || first.text.length <= before) return parts;
+  return [{ text: '…' + first.text.slice(-before).replace(/^\S*\s/, ''), hit: false }, ...rest];
+}
+
 export interface HitGroup { documentId: string; designation: string | null; title: string; section: string; hits: Hit[] }
 
 /** The hits of one document together, documents in the order of their first hit. */

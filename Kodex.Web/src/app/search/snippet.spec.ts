@@ -1,8 +1,19 @@
 import { Hit } from '../api';
-import { groupHits, snippetParts } from './snippet';
+import { groupHits, nearHit, snippetParts } from './snippet';
 
 const O = '\uE000';
 const C = '\uE001';
+
+describe('nearHit', () => {
+  it('cuts a long start down to the words before the hit', () => {
+    expect(nearHit(`одно два три четыре ${O}слой${C} бетона`, 12)).toEqual([{ text: '…три четыре ', hit: false }, { text: 'слой', hit: true }, { text: ' бетона', hit: false }]);
+  });
+
+  it('leaves a short start and a snippet without hits alone', () => {
+    expect(nearHit(`про ${O}слой${C}`)[0].text).toBe('про ');
+    expect(nearHit('название документа целиком, без найденных слов')[0].text).toBe('название документа целиком, без найденных слов');
+  });
+});
 
 describe('snippetParts', () => {
   it('splits a text with one hit', () => {

@@ -176,6 +176,11 @@ export class Api {
   }
   /** With `q`, only the documents the search finds are counted. */
   sections(options: { pack?: string; q?: string } = {}) { return this.http.get<Section[]>('/api/norms/sections', { params: query(options) }); }
+  /** As `searchAny`: the filter beside its results counts the same words. */
+  sectionsAny(options: { pack?: string; q?: string }) {
+    const any = options.q ? anyWord(options.q) : null;
+    return this.sections(options).pipe(switchMap((s) => (s.length || !any ? of(s) : this.sections({ ...options, q: any }))));
+  }
   documents(section: string) { return this.http.get<ListedDocument[]>('/api/norms/documents', { params: query({ section }) }); }
   document(id: string) { return this.http.get<NormDocument>(`/api/norms/documents/${u(id)}`); }
   page(id: string, page: number) { return this.http.get<Page>(`/api/norms/documents/${u(id)}/pages/${page}`); }

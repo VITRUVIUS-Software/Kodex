@@ -9,7 +9,7 @@ import { copyText } from '../clipboard';
 import { codeText, errorText } from '../errors';
 import { RecentDocuments } from '../recent';
 import { LAST_SEARCH } from '../search/search';
-import { snippetParts } from '../search/snippet';
+import { nearHit, snippetParts } from '../search/snippet';
 import { Session } from '../session';
 import { Draft, MarkPanel } from './mark-panel';
 import { markRanges, missingMarks } from './marks';
@@ -88,11 +88,11 @@ export class DocumentPage {
   private readonly textBox = viewChild<ElementRef<HTMLElement>>('text');
   private readonly reload = new Subject<void>();
 
-  protected readonly snippetParts = snippetParts;
+  protected readonly nearHit = nearHit;
   protected readonly format = computed(() => {
     const d = this.doc();
     if (!d) return '';
-    return formats[d.format] + (d.status === 'scan' ? ', скан' : d.format === 'pdf' && d.status === 'indexed' ? ', текстовый слой' : '');
+    return formats[d.format] + (d.status === 'scan' ? ', скан' : '');
   });
   protected readonly sourceHost = computed(() => {
     const url = this.doc()?.sourceUrl;

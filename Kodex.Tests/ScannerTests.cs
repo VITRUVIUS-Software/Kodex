@@ -152,6 +152,19 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Russian_names_in_a_zip_packed_by_windows_are_read()
+    {
+        var oem = System.Text.CodePagesEncodingProvider.Instance.GetEncoding(866)!;
+        this.folder.AddUnlisted("pack.zip", LibraryFolder.Zip(oem, ("Нормы/СП РК 1.01-1-2077 Первый.pdf", LibraryFolder.Pdf("Text of the first norm")), ("Нормы/МСН 1.01-2-2077.pdf", LibraryFolder.Pdf("Text of the second norm"))));
+
+        await this.ScanAsync();
+
+        var documents = await this.DocumentsAsync();
+        Assert.Equal(["Нормы/МСН 1.01-2-2077.pdf", "Нормы/СП РК 1.01-1-2077 Первый.pdf"], documents.Select(d => d.Entry!).Order(StringComparer.Ordinal));
+        Assert.Equal("СП РК 1.01-1-2077", documents.Single(d => d.Title == "Первый").Designation);
+    }
+
+    [Fact]
     public async Task Empty_library_changes_nothing()
     {
         this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
