@@ -68,6 +68,11 @@ namespace Kodex.Migrations
                         .HasColumnType("text")
                         .HasColumnName("reason");
 
+                    b.Property<string>("ReplacedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("replaced_by");
+
                     b.Property<string>("Section")
                         .IsRequired()
                         .HasColumnType("text")
@@ -96,11 +101,34 @@ namespace Kodex.Migrations
                         .HasColumnType("text")
                         .HasColumnName("title");
 
+                    b.Property<string>("Validity")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("in-force")
+                        .HasColumnName("validity");
+
+                    b.Property<string>("ValidityNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("validity_note");
+
+                    b.Property<DateTimeOffset?>("ValiditySetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("validity_set_at");
+
+                    b.Property<Guid?>("ValiditySetBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("validity_set_by");
+
                     b.HasKey("Id")
                         .HasName("pk_documents");
 
                     b.HasIndex("DesignationKey")
                         .HasDatabaseName("ix_documents_designation_key");
+
+                    b.HasIndex("ValiditySetBy")
+                        .HasDatabaseName("ix_documents_validity_set_by");
 
                     b.HasIndex("Path", "Entry")
                         .IsUnique()
@@ -110,7 +138,11 @@ namespace Kodex.Migrations
 
                     b.ToTable("documents", "kodex", t =>
                         {
+                            t.HasCheckConstraint("ck_documents_replaced_by", "(validity = 'replaced') = (replaced_by is not null)");
+
                             t.HasCheckConstraint("ck_documents_status", "status in ('indexed', 'scan', 'unsupported', 'missing')");
+
+                            t.HasCheckConstraint("ck_documents_validity", "validity in ('in-force', 'replaced', 'withdrawn')");
                         });
                 });
 
@@ -452,6 +484,15 @@ namespace Kodex.Migrations
                         .HasName("pk_data_protection_keys");
 
                     b.ToTable("data_protection_keys", "kodex");
+                });
+
+            modelBuilder.Entity("Kodex.Library.Document", b =>
+                {
+                    b.HasOne("Kodex.People.Person", null)
+                        .WithMany()
+                        .HasForeignKey("ValiditySetBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_documents_person_validity_set_by");
                 });
 
             modelBuilder.Entity("Kodex.Library.Page", b =>

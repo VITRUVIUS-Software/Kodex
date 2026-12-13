@@ -27,7 +27,7 @@ public static class PacksEndpoints
 
     internal sealed record OwnerView(Id Id, string Name);
 
-    internal sealed record DocumentView(Id Id, string? Designation, string Title, string Section, string Status);
+    internal sealed record DocumentView(Id Id, string? Designation, string Title, string Section, string Status, string Validity, string? ReplacedBy);
 
     internal sealed record PersonView(Id Id, string Name);
 
@@ -53,7 +53,7 @@ public static class PacksEndpoints
         var ids = packs.Select(p => p.Id).ToList();
         // A missing document stays in its pack with its status, so the pack shows what is gone from the library.
         var documents = (await database.Set<PackDocument>().Where(e => ids.Contains(e.PackId))
-            .Join(database.Set<Document>(), e => e.DocumentId, d => d.Id, (e, d) => new { e.PackId, Document = new DocumentView(d.Id, d.Designation, d.Title, d.Section, d.Status) })
+            .Join(database.Set<Document>(), e => e.DocumentId, d => d.Id, (e, d) => new { e.PackId, Document = new DocumentView(d.Id, d.Designation, d.Title, d.Section, d.Status, d.Validity, d.ReplacedBy) })
             .ToListAsync(cancellationToken))
             .OrderBy(x => x.Document.Designation ?? x.Document.Title, StringComparer.Ordinal)
             .ToLookup(x => x.PackId, x => x.Document);

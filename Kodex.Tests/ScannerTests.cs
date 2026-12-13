@@ -78,6 +78,24 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Validity_set_during_a_scan_survives_it()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Old wording of the norm"));
+        await this.ScanAsync();
+        var before = Assert.Single(await this.DocumentsAsync());
+
+        // The administrator answers while the scan reads the edited file: after the scan took its snapshot of the rows.
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Completely new wording after the amendment"));
+        await this.ScanAsync(_ => this.database.QueryAsync<int>(
+            $"update kodex.documents set validity = 'withdrawn', validity_set_at = now() where id = '{before.Id}'; select 0").GetAwaiter().GetResult());
+
+        var after = Assert.Single(await this.DocumentsAsync());
+        Assert.Contains("amendment", await this.TextAsync(after));
+        Assert.Equal(Document.Withdrawn, after.Validity);
+        Assert.NotNull(after.ValiditySetAt);
+    }
+
+    [Fact]
     public async Task Edited_file_keeps_its_id_and_gets_new_text()
     {
         this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Old wording of the norm"));

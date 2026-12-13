@@ -15,7 +15,8 @@ const TEXT = '6.1 Изгиб < 2 & 3\n  напряжения в сжатом б�
 
 const doc = (change: Partial<NormDocument> = {}): NormDocument => ({
   id: 'd1', designation: 'СП РК EN 1992', title: 'Проектирование конструкций', section: 'Строительные конструкции',
-  sourceUrl: 'https://egfntd.kz/d/1', fileName: 'sp.pdf', entry: null, format: 'docx', status: 'indexed', reason: null, pageCount: 225, ...change,
+  sourceUrl: 'https://egfntd.kz/d/1', fileName: 'sp.pdf', entry: null, format: 'docx', status: 'indexed', reason: null, pageCount: 225,
+  validity: 'in-force', replacedBy: null, replacedById: null, validityNote: null, validitySetAt: null, ...change,
 });
 
 const mark = (id: string, change: Partial<Mark> = {}): Mark => ({
@@ -27,7 +28,7 @@ const mark = (id: string, change: Partial<Mark> = {}): Mark => ({
 const pack = (id: string, name: string, change: Partial<Pack> = {}): Pack => ({
   id, name, visibility: 'private', owner: { id: 'p1', name: '' }, mine: true, sharedWith: [], documents: [], ...change,
 });
-const inPack = [{ id: 'd1', designation: null, title: '', section: '', status: 'indexed' as const }];
+const inPack = [{ id: 'd1', designation: null, title: '', section: '', status: 'indexed' as const, validity: 'in-force' as const, replacedBy: null }];
 
 /** What the fake service answers to the GETs; tests change it before a reload. */
 interface State {
@@ -280,8 +281,8 @@ describe('Document page', () => {
 
     it('fills «Найти в документе» from ?q= and lists the pages found, a click jumps there', async () => {
       state.hits = [
-        { documentId: 'd1', designation: null, title: '', section: '', page: 47, snippet: 'про слой < бетона' },
-        { documentId: 'd1', designation: null, title: '', section: '', page: 52, snippet: 'ещё слой' },
+        { documentId: 'd1', designation: null, title: '', section: '', page: 47, snippet: 'про слой < бетона', validity: 'in-force', replacedBy: null },
+        { documentId: 'd1', designation: null, title: '', section: '', page: 52, snippet: 'ещё слой', validity: 'in-force', replacedBy: null },
       ];
       await open('/documents/d1?page=3&q=слой');
       expect((page.querySelector('input[aria-label="Найти в документе"]') as HTMLInputElement).value).toBe('слой');
@@ -492,6 +493,33 @@ describe('Document page', () => {
       await open('/documents/d1', { ...me, admin: true });
       await click(button('В пак'));
       expect(menuItems().map((i) => i.textContent?.trim())).toEqual(['Для всех']);
+    });
+
+    it('says a replaced norm under its title, with a link to the replacement', async () => {
+      state.doc = doc({ validity: 'replaced', replacedBy: 'СП РК 2', replacedById: 'd2', validityNote: 'Приказ № 1', validitySetAt: '2026-12-01T10:00:00Z' });
+      await open('/documents/d1');
+      const banner = page.querySelector('.no-force')!;
+      expect(banner.textContent).toContain('Заменён');
+      expect(banner.textContent).toContain('Приказ № 1');
+      expect(banner.querySelector('a')?.getAttribute('href')).toBe('/documents/d2');
+      expect(button('Статус действия')).toBeUndefined();
+    });
+
+    it('lets an administrator mark the document withdrawn', async () => {
+      await open('/documents/d1', { ...me, admin: true });
+      expect(page.querySelector('.no-force')).toBeNull();
+      await click(button('Статус действия'));
+      const dialog = document.body.querySelector('.validity-form') as HTMLFormElement;
+      (dialog.querySelectorAll('input[type=radio]')[2] as HTMLInputElement).click();
+      await settle();
+      dialog.querySelector('button[type=submit]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await settle();
+      const put = http.expectOne((r) => r.method === 'PUT' && r.url === '/api/norms/documents/d1/validity');
+      expect(put.request.body).toEqual({ validity: 'withdrawn', replacedBy: '', note: '' });
+      put.flush(doc({ validity: 'withdrawn' }));
+      await settle();
+      expect(page.querySelector('.no-force')?.textContent).toContain('Отменён');
+      expect(document.body.querySelector('.validity-form')).toBeNull();
     });
   });
 

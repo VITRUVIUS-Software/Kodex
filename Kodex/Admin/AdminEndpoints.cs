@@ -27,10 +27,13 @@ public static class AdminEndpoints
         var counts = await database.Set<Document>().GroupBy(d => d.Status).Select(g => new { Status = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Status, g => g.Count, cancellationToken);
         int Count(string status) => counts.GetValueOrDefault(status);
+        var validity = await database.Set<Document>().Where(d => d.Status != Document.Missing && d.Validity != Document.InForce)
+            .GroupBy(d => d.Validity).Select(g => new { Validity = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Validity, g => g.Count, cancellationToken);
         return Results.Json(new
         {
             scan = new { running = scan.Running, total = scan.Total, done = scan.Done, current = scan.Current, startedAt = scan.StartedAt, finishedAt = scan.FinishedAt, nextAt = scan.NextAt, last = scan.Last },
-            counts = new { indexed = Count(Document.Indexed), scan = Count(Document.Scan), unsupported = Count(Document.Unsupported), missing = Count(Document.Missing) },
+            counts = new { indexed = Count(Document.Indexed), scan = Count(Document.Scan), unsupported = Count(Document.Unsupported), missing = Count(Document.Missing), replaced = validity.GetValueOrDefault(Document.Replaced), withdrawn = validity.GetValueOrDefault(Document.Withdrawn) },
             pages = await database.Set<Page>().CountAsync(cancellationToken),
             databaseBytes = await database.Database.SqlQuery<long>($"select pg_database_size(current_database()) as \"Value\"").SingleAsync(cancellationToken),
             // Plain files only: an entry's Size is its archive's, which is counted once as the archive itself.
