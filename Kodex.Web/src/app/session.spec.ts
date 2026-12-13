@@ -11,7 +11,7 @@ import { Session, adminGuard, authInterceptor, personGuard, readerGuard } from '
 class Stub {}
 
 const info = (over: Partial<Info> = {}): Info => ({
-  name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: false, sso: false, webSignIn: false, ...over,
+  name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: false, sso: false, webSignIn: false, cloudFragments: false, ...over,
 });
 const person = (admin = false): Me => ({ id: 'p1', name: 'Анна', admin });
 const tick = () => new Promise((r) => setTimeout(r));

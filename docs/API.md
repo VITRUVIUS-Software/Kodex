@@ -71,10 +71,10 @@ A key that does not work is `401` at every level above anonymous, also while ano
 What the sign-in page shows.
 
 ```json
-{ "name": "Kodex", "version": "1.0.0", "documents": 1240, "anonymousRead": false, "sso": true, "webSignIn": true }
+{ "name": "Kodex", "version": "1.0.0", "documents": 1240, "anonymousRead": false, "sso": true, "webSignIn": true, "cloudFragments": false }
 ```
 
-`version` is the build's informational version (it may carry a `+<commit>` suffix); `documents` counts indexed documents; `sso` says whether VITRUVIUS tokens are taken; `webSignIn`, whether the browser can sign in through VITRUVIUS.
+`version` is the build's informational version (it may carry a `+<commit>` suffix); `documents` counts indexed documents; `sso` says whether VITRUVIUS tokens are taken; `webSignIn`, whether the browser can sign in through VITRUVIUS; `cloudFragments`, whether the organization lets Kaska Studio send fragments of the documents to cloud AI models (see `PUT /api/admin/settings`).
 
 ## Norms
 
@@ -360,7 +360,7 @@ Starts a scan now; it runs on after the request ends. `202`. Errors: `409 scan-r
 ### `GET /api/admin/settings` — admin
 
 ```json
-{ "name": "Kodex", "anonymousRead": false, "ssoAccess": "list", "scanMinutes": 10, "organizations": false }
+{ "name": "Kodex", "anonymousRead": false, "ssoAccess": "list", "scanMinutes": 10, "cloudFragments": false, "organizations": false }
 ```
 
 `organizations` (read only): organizations come from VITRUVIUS.
@@ -373,6 +373,7 @@ The whole object without `organizations`, every field required (a missing one mu
 - `anonymousRead`: anyone who reaches the instance reads the norms without signing in.
 - `ssoAccess`: `all` (anyone from VITRUVIUS sign-in gets in) or `list` (they wait for an administrator).
 - `scanMinutes`: 1–1440, minutes between scans of the library.
+- `cloudFragments`: Kaska Studio may send fragments of the documents (the pages its agent reads, never a whole document) to cloud AI models; off by default. Kodex itself blocks nothing: the web and the API serve the text as before. The switch is the organization's statement, and Kaska Studio carries it out: while it is off, a model that may be in the cloud gets the document and the page, not the text.
 
 Errors: `400 settings-invalid`.
 

@@ -38,7 +38,7 @@ public sealed class AdminTests
         Assert.Equal(HttpStatusCode.Forbidden, scan.StatusCode);
         using var add = await client.PostAsJsonAsync("/api/admin/people", new { name = "Х", note = "" }, Ct);
         Assert.Equal(HttpStatusCode.Forbidden, add.StatusCode);
-        using var put = await client.PutAsJsonAsync("/api/admin/settings", new { name = "Х", anonymousRead = true, ssoAccess = "all", scanMinutes = 10 }, Ct);
+        using var put = await client.PutAsJsonAsync("/api/admin/settings", new { name = "Х", anonymousRead = true, ssoAccess = "all", scanMinutes = 10, cloudFragments = true }, Ct);
         Assert.Equal(HttpStatusCode.Forbidden, put.StatusCode);
         using var delete = await client.DeleteAsync($"/api/admin/people/{Guid.NewGuid()}", Ct);
         Assert.Equal(HttpStatusCode.Forbidden, delete.StatusCode);
@@ -275,7 +275,7 @@ public sealed class AdminTests
         var before = await ReadAsync(client, "/api/admin/settings");
         try
         {
-            using var saved = await client.PutAsJsonAsync("/api/admin/settings", new { name = " ЦЛ Астана ", anonymousRead = true, ssoAccess = "all", scanMinutes = 30 }, Ct);
+            using var saved = await client.PutAsJsonAsync("/api/admin/settings", new { name = " ЦЛ Астана ", anonymousRead = true, ssoAccess = "all", scanMinutes = 30, cloudFragments = false }, Ct);
             Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
             var after = await ReadAsync(client, "/api/admin/settings");
             Assert.Equal("ЦЛ Астана", after["name"]!.GetValue<string>());
@@ -288,18 +288,53 @@ public sealed class AdminTests
 
             foreach (var invalid in new object[]
             {
-                new { name = "ЦЛ", anonymousRead = false, ssoAccess = "all", scanMinutes = 0 },
-                new { name = "ЦЛ", anonymousRead = false, ssoAccess = "all", scanMinutes = 1441 },
-                new { name = "  ", anonymousRead = false, ssoAccess = "all", scanMinutes = 10 },
-                new { name = new string('я', 121), anonymousRead = false, ssoAccess = "all", scanMinutes = 10 },
-                new { name = "ЦЛ", anonymousRead = false, ssoAccess = "some", scanMinutes = 10 },
-                new { name = "ЦЛ", ssoAccess = "all", scanMinutes = 10 },
+                new { name = "ЦЛ", anonymousRead = false, ssoAccess = "all", scanMinutes = 0, cloudFragments = false },
+                new { name = "ЦЛ", anonymousRead = false, ssoAccess = "all", scanMinutes = 1441, cloudFragments = false },
+                new { name = "  ", anonymousRead = false, ssoAccess = "all", scanMinutes = 10, cloudFragments = false },
+                new { name = new string('я', 121), anonymousRead = false, ssoAccess = "all", scanMinutes = 10, cloudFragments = false },
+                new { name = "ЦЛ", anonymousRead = false, ssoAccess = "some", scanMinutes = 10, cloudFragments = false },
+                new { name = "ЦЛ", ssoAccess = "all", scanMinutes = 10, cloudFragments = false },
             })
             {
                 using var refused = await client.PutAsJsonAsync("/api/admin/settings", invalid, Ct);
                 Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
                 Assert.Contains("settings-invalid", await refused.Content.ReadAsStringAsync(Ct));
             }
+        }
+        finally
+        {
+            using var restored = await client.PutAsJsonAsync("/api/admin/settings", before, Ct);
+            Assert.Equal(HttpStatusCode.NoContent, restored.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Cloud_fragments_are_off_until_an_admin_allows_them()
+    {
+        await using var app = this.database.App();
+        var (_, key) = await app.AddPersonAsync("Админ облака", admin: true);
+        using var client = app.Client(key);
+        using var anonymous = app.CreateClient();
+        var before = await ReadAsync(client, "/api/admin/settings");
+        Assert.False(before["cloudFragments"]!.GetValue<bool>());
+        Assert.False((await ReadAsync(anonymous, "/api/info"))["cloudFragments"]!.GetValue<bool>());
+        try
+        {
+            var allowed = before.DeepClone();
+            allowed["cloudFragments"] = true;
+            using var saved = await client.PutAsJsonAsync("/api/admin/settings", allowed, Ct);
+            Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+            Assert.True((await ReadAsync(client, "/api/admin/settings"))["cloudFragments"]!.GetValue<bool>());
+            // The cache is forgotten: Studio learns it at once.
+            Assert.True((await ReadAsync(anonymous, "/api/info"))["cloudFragments"]!.GetValue<bool>());
+
+            // Required like the others: an old client must not quietly switch it off.
+            var missing = before.DeepClone().AsObject();
+            missing.Remove("cloudFragments");
+            using var refused = await client.PutAsJsonAsync("/api/admin/settings", missing, Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Contains("settings-invalid", await refused.Content.ReadAsStringAsync(Ct));
+            Assert.True((await ReadAsync(client, "/api/admin/settings"))["cloudFragments"]!.GetValue<bool>());
         }
         finally
         {

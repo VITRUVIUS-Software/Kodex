@@ -78,18 +78,19 @@ Until Kodex has an administrator page, settings are changed with a request. The 
 curl -H "Authorization: Bearer kdx_ADMIN_KEY" http://localhost:8080/api/admin/settings
 ```
 
-New ones are sent all four at once: a missing field is an error, not "keep as it was".
+New ones are sent all five at once: a missing field is an error, not "keep as it was".
 
 ```sh
 curl -X PUT -H "Authorization: Bearer kdx_ADMIN_KEY" -H "Content-Type: application/json" \
-  -d '{"name":"Laboratory norms","anonymousRead":true,"ssoAccess":"list","scanMinutes":10}' \
+  -d '{"name":"Laboratory norms","anonymousRead":true,"ssoAccess":"list","scanMinutes":10,"cloudFragments":false}' \
   http://localhost:8080/api/admin/settings
 ```
 
 - `name` — the name on the sign-in page;
 - `anonymousRead` — "reading without sign-in": anyone who opens Kodex on the organization's network searches and reads the norms without a key; marks are seen only by signed-in staff;
 - `ssoAccess` — VITRUVIUS sign-in: `list` — a new person waits until an administrator admits them, `all` — everyone with an account gets in;
-- `scanMinutes` — how often the folder is scanned, in minutes (1 to 1440).
+- `scanMinutes` — how often the folder is scanned, in minutes (1 to 1440);
+- `cloudFragments` — whether Kaska Studio may send fragments of the documents to cloud AI models (see below).
 
 ## Putting documents in the folder
 
@@ -142,6 +143,14 @@ If the document folder is not reachable (the network drive did not mount or drop
 ```sh
 sudo docker compose logs kodex
 ```
+
+## Fragments and cloud models
+
+The Kaska Studio agent reads pages of the norms from Kodex and may send them to a cloud AI model, that is any model not running on the engineer's computer. An administrator allows it: "Админка → Настройки" (Administration → Settings), the switch "Разрешить отправлять фрагменты документов облачным моделям ИИ" (allow sending fragments of documents to cloud AI models). It is off by default. Switch it on if the documents' licenses allow it.
+
+While it is off, Kaska Studio tells a cloud model the document and the page, but not the text. Models running on the engineer's computer always get the text. Whole documents are never sent.
+
+Kodex itself blocks nothing: the web and the API serve the text as before. The switch is the organization's statement, and Kaska Studio carries it out.
 
 ## Signing in with VITRUVIUS
 

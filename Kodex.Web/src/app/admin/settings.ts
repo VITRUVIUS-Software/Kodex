@@ -19,6 +19,7 @@ export class SettingsPage {
   protected readonly anonymousRead = signal(false);
   protected readonly ssoAccess = signal<Settings['ssoAccess']>('list');
   protected readonly scanMinutes = signal(10);
+  protected readonly cloudFragments = signal(false);
   protected readonly organizations = signal(false);
   protected readonly problem = signal('');
   protected readonly saved = signal(false);
@@ -34,6 +35,7 @@ export class SettingsPage {
         this.anonymousRead.set(s.anonymousRead);
         this.ssoAccess.set(s.ssoAccess);
         this.scanMinutes.set(s.scanMinutes);
+        this.cloudFragments.set(s.cloudFragments);
         this.organizations.set(!!s.organizations);
         this.loaded.set(true);
       },
@@ -51,7 +53,7 @@ export class SettingsPage {
     if (!this.nameOk() || !this.minutesOk()) return;
     this.problem.set('');
     this.saved.set(false);
-    const body: Settings = { name: this.name().trim(), anonymousRead: this.anonymousRead(), ssoAccess: this.ssoAccess(), scanMinutes: this.scanMinutes() };
+    const body: Settings = { name: this.name().trim(), anonymousRead: this.anonymousRead(), ssoAccess: this.ssoAccess(), scanMinutes: this.scanMinutes(), cloudFragments: this.cloudFragments() };
     this.api.saveSettings(body).subscribe({
       // The name shows in the header of every page: read it again.
       next: async () => {

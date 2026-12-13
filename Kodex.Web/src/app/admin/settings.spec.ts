@@ -7,8 +7,8 @@ import { Info, Settings } from '../api';
 import { Session } from '../session';
 import { SettingsPage } from './settings';
 
-const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: true, webSignIn: false };
-const stored: Settings = { name: 'Нормы', anonymousRead: false, ssoAccess: 'list', scanMinutes: 10 };
+const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: true, webSignIn: false, cloudFragments: false };
+const stored: Settings = { name: 'Нормы', anonymousRead: false, ssoAccess: 'list', scanMinutes: 10, cloudFragments: false };
 
 describe('Settings page', () => {
   let http: HttpTestingController;
@@ -70,6 +70,13 @@ describe('Settings page', () => {
     expect(field('Только по списку в «Люди и ключи»').checked).toBe(true);
     expect(field('Всех с аккаунтом').checked).toBe(false);
     expect(field('Минут между обходами').value).toBe('10');
+    expect(field('Разрешить отправлять фрагменты документов облачным моделям ИИ').checked).toBe(false);
+    expect(text()).toContain('Документы целиком не передаются никогда');
+  });
+
+  it('shows cloud fragments allowed when they are', async () => {
+    await open({ ...stored, cloudFragments: true });
+    expect(field('Разрешить отправлять фрагменты документов облачным моделям ИИ').checked).toBe(true);
   });
 
   it('shows the library as read-only text, not a field to change', async () => {
@@ -86,8 +93,9 @@ describe('Settings page', () => {
     field('Чтение без входа').click();
     field('Всех с аккаунтом').click();
     await type(field('Минут между обходами'), '30');
+    field('Разрешить отправлять фрагменты документов облачным моделям ИИ').click();
     const { put, finish } = await saved({ ...stored, name: 'Нормы ТОО «Север-Проект»' });
-    expect(put.request.body).toEqual({ name: 'Нормы ТОО «Север-Проект»', anonymousRead: true, ssoAccess: 'all', scanMinutes: 30 });
+    expect(put.request.body).toEqual({ name: 'Нормы ТОО «Север-Проект»', anonymousRead: true, ssoAccess: 'all', scanMinutes: 30, cloudFragments: true });
     await finish();
     expect(TestBed.inject(Session).info()?.name).toBe('Нормы ТОО «Север-Проект»');
     expect(text()).toContain('Сохранено');

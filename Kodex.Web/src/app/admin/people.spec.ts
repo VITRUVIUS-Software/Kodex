@@ -7,7 +7,7 @@ import { AdminPerson, Info, Me, Settings } from '../api';
 import { Session, authInterceptor } from '../session';
 import { People } from './people';
 
-const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: true, webSignIn: false };
+const info: Info = { name: 'Нормы', version: '1.0.3', documents: 3, anonymousRead: false, sso: true, webSignIn: false, cloudFragments: false };
 const me: Me = { id: 'a1', name: 'Нурланов Е.', admin: true };
 
 const person = (id: string, name: string, change: Partial<AdminPerson> = {}): AdminPerson => ({
@@ -40,7 +40,7 @@ describe('People page', () => {
       person('v1', 'Асанов С.', { signIn: 'vitruvius', keyHint: null, note: 'отдел КЖ' }),
       person('w1', 'Ержанов Т.', { signIn: 'vitruvius', keyHint: null, admitted: false, lastSeenAt: null }),
     ];
-    settings = { name: 'Нормы', anonymousRead: false, ssoAccess: 'list', scanMinutes: 10 };
+    settings = { name: 'Нормы', anonymousRead: false, ssoAccess: 'list', scanMinutes: 10, cloudFragments: false };
     sso = true;
     TestBed.configureTestingModule({
       providers: [provideHttpClient(withInterceptors([authInterceptor])), provideHttpClientTesting(), provideRouter([{ path: 'admin/people', component: People }, { path: 'elsewhere', children: [] }])],

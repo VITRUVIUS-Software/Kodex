@@ -428,6 +428,10 @@ namespace Kodex.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("anonymous_read");
 
+                    b.Property<bool>("CloudFragments")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cloud_fragments");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text")
@@ -457,6 +461,7 @@ namespace Kodex.Migrations
                         {
                             Id = 1,
                             AnonymousRead = false,
+                            CloudFragments = false,
                             Name = "Kodex",
                             ScanMinutes = 10,
                             SsoAccess = "list"

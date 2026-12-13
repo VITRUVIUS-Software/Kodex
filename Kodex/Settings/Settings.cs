@@ -31,6 +31,9 @@ public sealed class Settings
     /// <summary>Minutes between library scans; 0 switches the timer off.</summary>
     public int ScanMinutes { get; set; } = 10;
 
+    /// <summary>The organization lets Kaska Studio send fragments of the documents to cloud AI models. Kodex enforces nothing: Studio reads this from /api/info.</summary>
+    public bool CloudFragments { get; set; }
+
     /// <summary>The settings as of at most 30 seconds ago. Whoever changes them calls <see cref="Forget"/>, so this instance sees the change at once.</summary>
     public static async Task<Settings> ReadAsync(KodexDbContext database, IMemoryCache cache, CancellationToken cancellationToken) =>
         (await cache.GetOrCreateAsync(typeof(Settings), async entry =>
