@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 import { EMPTY, Subject, catchError, merge, repeat, take, tap, timer } from 'rxjs';
 import { AdminState, Api, Problem } from '../api';
 import { errorText } from '../errors';
@@ -34,7 +35,7 @@ type Tab = 'all' | 'scan' | 'unsupported';
 
 @Component({
   selector: 'kdx-state',
-  imports: [AdminHead],
+  imports: [AdminHead, RouterLink],
   templateUrl: './state.html',
   styleUrls: ['./admin.scss', './state.scss'],
 })

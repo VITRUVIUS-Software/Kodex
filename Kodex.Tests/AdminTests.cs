@@ -247,6 +247,9 @@ public sealed class AdminTests
         Assert.Equal("no text layer", scan["reason"]!.GetValue<string>());
         Assert.Null(scan["entry"]);
         Assert.NotNull(scan["indexedAt"]);
+        // The id opens the card of a document that is not in the search.
+        var card = await ReadAsync(client, $"/api/norms/documents/{scan["id"]!.GetValue<Guid>()}");
+        Assert.Equal("scan", card["status"]!.GetValue<string>());
         var unsupported = all.Single(p => p!["path"]!.GetValue<string>() == "заметки.xyz")!;
         Assert.Equal("unsupported", unsupported["status"]!.GetValue<string>());
         Assert.Equal("unknown format (unknown)", unsupported["reason"]!.GetValue<string>());

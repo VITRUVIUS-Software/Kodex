@@ -20,7 +20,7 @@ public static class AdminEndpoints
         api.MapPost("/scan", Scan);
     }
 
-    internal sealed record Problem(string Path, string? Entry, string Status, string? Reason, DateTimeOffset IndexedAt);
+    internal sealed record Problem(Id Id, string Path, string? Entry, string Status, string? Reason, DateTimeOffset IndexedAt);
 
     private static async Task<IResult> StateAsync(ScanState scan, KodexDbContext database, IMemoryCache cache, CancellationToken cancellationToken)
     {
@@ -82,7 +82,7 @@ public static class AdminEndpoints
             problems = problems.Where(d => d.Status == status);
         }
         return problems.OrderByDescending(d => d.IndexedAt).ThenBy(d => d.Path)
-            .Select(d => new Problem(d.Path, d.Entry, d.Status, d.Reason, d.IndexedAt)).ToListAsync(cancellationToken);
+            .Select(d => new Problem(d.Id, d.Path, d.Entry, d.Status, d.Reason, d.IndexedAt)).ToListAsync(cancellationToken);
     }
 
     private static IResult Scan(ScanState state, IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<ScanLoop> logger)

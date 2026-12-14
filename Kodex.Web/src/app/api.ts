@@ -133,7 +133,7 @@ export interface AdminState {
   libraryBytes: number;
   scanMinutes: number;
 }
-export interface Problem { path: string; entry: string | null; status: 'scan' | 'unsupported'; reason: string | null; indexedAt: string }
+export interface Problem { id: string; path: string; entry: string | null; status: 'scan' | 'unsupported'; reason: string | null; indexedAt: string }
 export interface Settings { name: string; anonymousRead: boolean; ssoAccess: 'all' | 'list'; scanMinutes: number; cloudFragments: boolean; /** Read only: organizations come from VITRUVIUS. */ organizations?: boolean }
 
 export interface MarkBody { documentId: string; page: number; quote: string; note?: string; visibility?: Visibility; sharedWith?: string[]; organizationId?: string }

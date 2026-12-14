@@ -108,7 +108,7 @@
       <tbody>
         @for (p of shown(); track $index) {
           <tr>
-            <td class="mono">/library/{{ p.path }}@if (p.entry) { → {{ p.entry }}}</td>
+            <td class="mono"><a [routerLink]="['/documents', p.id]">/library/{{ p.path }}</a>@if (p.entry) { → {{ p.entry }}}</td>
             <td><span class="tag" [class.soon]="p.status === 'scan'" [class.overdue]="p.status === 'unsupported'">{{ p.status === 'scan' ? 'Скан' : 'Не прочитан' }}</span></td>
             <td>{{ reason(p.reason) }}</td>
             <td class="when">{{ when(p.indexedAt) }}</td>
