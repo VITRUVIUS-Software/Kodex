@@ -12,7 +12,7 @@ const me: Me = { id: 'p1', name: 'Асанов Серик', admin: false };
 const admin: Me = { ...me, admin: true };
 
 const d = (id: string, change: Partial<PackDocument> = {}): PackDocument => ({
-  id, designation: `СП ${id}`, title: `Название ${id}`, section: 'Строительные конструкции', status: 'indexed', validity: 'in-force', replacedBy: null, ocr: false, ...change,
+  id, designation: `СП ${id}`, title: `Название ${id}`, section: 'Строительные конструкции', status: 'indexed', validity: 'in-force', replacedBy: null, validitySynced: false, ocr: false, ...change,
 });
 
 const pack = (id: string, name: string, change: Partial<Pack> = {}): Pack => ({
@@ -466,7 +466,7 @@ describe('Packs page', () => {
       await settle();
     };
     const hit = (documentId: string, page: number, snippet: string): Hit => ({
-      documentId, designation: `ГОСТ ${documentId}`, title: `Документ ${documentId}`, section: 'Материалы', page, snippet, validity: 'in-force', replacedBy: null, ocr: false,
+      documentId, designation: `ГОСТ ${documentId}`, title: `Документ ${documentId}`, section: 'Материалы', page, snippet, validity: 'in-force', replacedBy: null, validitySynced: false, ocr: false,
     });
 
     it('searches 20 at most, one row per document, and adds the one chosen', async () => {

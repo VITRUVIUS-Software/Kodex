@@ -14,13 +14,13 @@ const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRea
 const me: Me = { id: 'p1', name: 'Асанов Серик', admin: false };
 
 const hit = (documentId: string, page: number, snippet = `текст ${O}слой${C} <b>`): Hit => ({
-  documentId, designation: 'СП ' + documentId, title: 'Название ' + documentId, section: 'Бетоны', page, snippet, validity: 'in-force', replacedBy: null, ocr: false,
+  documentId, designation: 'СП ' + documentId, title: 'Название ' + documentId, section: 'Бетоны', page, snippet, validity: 'in-force', replacedBy: null, validitySynced: false, ocr: false,
 });
 
 const pack = (id: string, name: string, docs: string[]): Pack => ({
   id, name, visibility: 'organization', owner: null, mine: false, sharedWith: [],
   // An id with «!» in front is a document gone from the library.
-  documents: docs.map((d) => ({ id: d.replace('!', ''), designation: null, title: d, section: '', status: d.startsWith('!') ? ('missing' as const) : ('indexed' as const), validity: 'in-force' as const, replacedBy: null, ocr: false })),
+  documents: docs.map((d) => ({ id: d.replace('!', ''), designation: null, title: d, section: '', status: d.startsWith('!') ? ('missing' as const) : ('indexed' as const), validity: 'in-force' as const, replacedBy: null, validitySynced: false, ocr: false })),
 });
 
 const sections: Section[] = [{ section: 'Бетоны', count: 5 }, { section: 'Пожарная безопасность', count: 2 }];
@@ -164,8 +164,8 @@ describe('Search page', () => {
     await harness.navigateByUrl('/search?section=Бетоны', Search);
     http.match((r) => r.url === '/api/norms/sections').forEach((r) => r.flush(sections));
     http.expectOne((r) => r.url === '/api/norms/documents').flush([
-      { id: '1', designation: 'СП 1', title: 'Кладка', section: 'Бетоны', status: 'indexed', validity: 'in-force', replacedBy: null, ocr: true },
-      { id: '2', designation: 'СП 2', title: 'Бетоны', section: 'Бетоны', status: 'indexed', validity: 'in-force', replacedBy: null, ocr: false },
+      { id: '1', designation: 'СП 1', title: 'Кладка', section: 'Бетоны', status: 'indexed', validity: 'in-force', replacedBy: null, validitySynced: false, ocr: true },
+      { id: '2', designation: 'СП 2', title: 'Бетоны', section: 'Бетоны', status: 'indexed', validity: 'in-force', replacedBy: null, validitySynced: false, ocr: false },
     ]);
     await settle();
     expect([...page.querySelectorAll('.docs .name')].map((n) => n.textContent)).toEqual(['Кладкараспознан', 'Бетоны']);

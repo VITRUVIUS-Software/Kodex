@@ -24,6 +24,7 @@ const idle = (): AdminState => ({
   databaseBytes: 3.1 * 1024 ** 3,
   libraryBytes: 15.2 * 1024 ** 3,
   scanMinutes: 10,
+  validitySync: null,
 });
 
 const running = (): AdminState => ({
@@ -225,6 +226,26 @@ describe('State page', () => {
       'Не действуют 4 заменены — 3, отменены — 1; в поиске остаются с пометкой',
       'Место 3,1 ГБ база; папка с документами — 15,2 ГБ',
     ]);
+  });
+
+  describe('statuses from Kodex VITRUVIUS', () => {
+    it('says when they were checked and how many came from there', async () => {
+      state.validitySync = { source: 'https://kodex.vitruvius.example', checkedAt: at(0, 9, 5), applied: 1234, error: null };
+      await open();
+      expect(page.querySelector('.sync')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Статусы из Kodex VITRUVIUS: проверено сегодня 09:05, применено 1 234');
+    });
+
+    it('says in words why they could not be taken', async () => {
+      state.validitySync = { source: 'https://kodex.vitruvius.example', checkedAt: at(0, 9, 5), applied: 3, error: 'source-unreachable' };
+      await open();
+      expect(page.querySelector('.sync')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Статусы из Kodex VITRUVIUS: не удалось: Kodex VITRUVIUS не отвечает');
+    });
+
+    it('has no line without a source', async () => {
+      await open();
+      expect(page.querySelector('.sync')).toBeNull();
+      expect(text()).not.toContain('VITRUVIUS');
+    });
   });
 
   describe('files left out of the search', () => {

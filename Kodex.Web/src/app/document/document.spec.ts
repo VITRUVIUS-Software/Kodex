@@ -16,7 +16,7 @@ const TEXT = '6.1 Изгиб < 2 & 3\n  напряжения в сжатом б�
 const doc = (change: Partial<NormDocument> = {}): NormDocument => ({
   id: 'd1', designation: 'СП РК EN 1992', title: 'Проектирование конструкций', section: 'Строительные конструкции',
   sourceUrl: 'https://egfntd.kz/d/1', fileName: 'sp.pdf', entry: null, format: 'docx', status: 'indexed', reason: null, pageCount: 225,
-  validity: 'in-force', replacedBy: null, replacedById: null, validityNote: null, validitySetAt: null, ocr: false, ...change,
+  validity: 'in-force', replacedBy: null, replacedById: null, validityNote: null, validitySetAt: null, validitySynced: false, ocr: false, ...change,
 });
 
 const mark = (id: string, change: Partial<Mark> = {}): Mark => ({
@@ -28,7 +28,7 @@ const mark = (id: string, change: Partial<Mark> = {}): Mark => ({
 const pack = (id: string, name: string, change: Partial<Pack> = {}): Pack => ({
   id, name, visibility: 'private', owner: { id: 'p1', name: '' }, mine: true, sharedWith: [], documents: [], ...change,
 });
-const inPack = [{ id: 'd1', designation: null, title: '', section: '', status: 'indexed' as const, validity: 'in-force' as const, replacedBy: null, ocr: false }];
+const inPack = [{ id: 'd1', designation: null, title: '', section: '', status: 'indexed' as const, validity: 'in-force' as const, replacedBy: null, validitySynced: false, ocr: false }];
 
 /** What the fake service answers to the GETs; tests change it before a reload. */
 interface State {
@@ -281,8 +281,8 @@ describe('Document page', () => {
 
     it('fills «Найти в документе» from ?q= and lists the pages found, a click jumps there', async () => {
       state.hits = [
-        { documentId: 'd1', designation: null, title: '', section: '', page: 47, snippet: 'про слой < бетона', validity: 'in-force', replacedBy: null, ocr: false },
-        { documentId: 'd1', designation: null, title: '', section: '', page: 52, snippet: 'ещё слой', validity: 'in-force', replacedBy: null, ocr: false },
+        { documentId: 'd1', designation: null, title: '', section: '', page: 47, snippet: 'про слой < бетона', validity: 'in-force', replacedBy: null, validitySynced: false, ocr: false },
+        { documentId: 'd1', designation: null, title: '', section: '', page: 52, snippet: 'ещё слой', validity: 'in-force', replacedBy: null, validitySynced: false, ocr: false },
       ];
       await open('/documents/d1?page=3&q=слой');
       expect((page.querySelector('input[aria-label="Найти в документе"]') as HTMLInputElement).value).toBe('слой');
@@ -513,6 +513,27 @@ describe('Document page', () => {
       expect(banner.textContent).toContain('Приказ № 1');
       expect(banner.querySelector('a')?.getAttribute('href')).toBe('/documents/d2');
       expect(button('Статус действия')).toBeUndefined();
+    });
+
+    it('says a status came from Kodex VITRUVIUS beside its date', async () => {
+      state.doc = doc({ validity: 'withdrawn', validitySetAt: '2026-12-01T10:00:00Z', validitySynced: true });
+      await open('/documents/d1');
+      expect(page.querySelector('.no-force small')?.textContent?.replace(/\s+/g, ' ').trim()).toMatch(/^Отмечено .+ по данным Kodex VITRUVIUS$/);
+    });
+
+    it('does not name VITRUVIUS for a status set here', async () => {
+      state.doc = doc({ validity: 'withdrawn', validitySetAt: '2026-12-01T10:00:00Z' });
+      await open('/documents/d1');
+      expect(page.querySelector('.no-force small')?.textContent).not.toContain('VITRUVIUS');
+    });
+
+    it('tells an administrator that their status wins over VITRUVIUS', async () => {
+      state.doc = doc({ validity: 'withdrawn', validitySetAt: '2026-12-01T10:00:00Z', validitySynced: true });
+      await open('/documents/d1', { ...me, admin: true });
+      await click(button('Статус действия'));
+      expect(document.body.querySelector('.validity-form .synced')?.textContent?.trim()).toBe('Ваш статус главнее данных VITRUVIUS: после сохранения сверка этот документ не меняет.');
+      (document.body.querySelector('.validity-form button[type=button]') as HTMLButtonElement).click();
+      await settle();
     });
 
     it('says on the card that a recognized text may have errors', async () => {
