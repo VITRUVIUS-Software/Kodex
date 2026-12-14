@@ -9,6 +9,11 @@ namespace Kodex.Library;
 /// </summary>
 public static class Ocr
 {
+    // The two outcomes that say something about the file itself: it is not tried again until it changes.
+    // Any other reason (a program failed, the file could not be read) may pass, and the next scan tries again.
+    public const string NoText = "ocr: no text";
+    public const string TimedOut = "ocr: timed out";
+
     private static readonly TimeSpan PageTimeout = TimeSpan.FromMinutes(2);
 
     /// <summary>pdftoppm and tesseract are on PATH, and Tesseract has the Russian and Kazakh languages.</summary>
@@ -73,11 +78,11 @@ public static class Ocr
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    return Extraction.Refused(Extraction.Scan, "ocr: timed out");
+                    return Extraction.Refused(Extraction.Scan, TimedOut);
                 }
             }
             return pages.Count == 0 || pages.Sum(p => p.Length) / pages.Count < TextExtraction.MinCharactersPerPage
-                ? Extraction.Refused(Extraction.Scan, "ocr: no text")
+                ? Extraction.Refused(Extraction.Scan, NoText)
                 : new Extraction(Extraction.Indexed, pages);
         }
         finally

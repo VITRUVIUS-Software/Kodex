@@ -112,7 +112,7 @@ public sealed class LibraryScanner
         this.state.Current = null;
         // What a folder could not list is not known to be gone. A folder below it that was listed to the end still
         // tells what is gone from it: a row goes by the deepest folder of its path the scan reached.
-        var unlisted = this.rows.Values.Where(d => !folders[Reached(d.Path, folders)]).ToList();
+        var unlisted = this.rows.Values.Where(d => !folders[Reached(d.Path, folders)] && !this.seen.Contains(d)).ToList();
         this.seen.UnionWith(unlisted);
         this.kept.UnionWith(unlisted);
 
@@ -126,8 +126,8 @@ public sealed class LibraryScanner
             await this.WriteAsync(document, [], cancellationToken);
             missing++;
         }
-        var (recognized, unrecognized) = await this.RecognizeAllAsync(cancellationToken);
-        return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, missing, null)
+        var (recognized, unrecognized, reachable) = await this.RecognizeAllAsync(cancellationToken);
+        return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, missing, reachable ? null : Unavailable)
         {
             Recognized = recognized,
             Unrecognized = unrecognized,
@@ -137,19 +137,21 @@ public sealed class LibraryScanner
     }
 
     // The second phase: the scans of this library nobody tried yet, one by one, after every text document is in the index.
-    // A failure is kept (Ocr = failed) until the file changes; a stop leaves the document untried, to start over next scan.
-    private async Task<(int Recognized, int Unrecognized)> RecognizeAllAsync(CancellationToken cancellationToken)
+    // Only "no text" and "timed out" are kept (Ocr = failed) until the file changes; any other failure leaves the scan untried
+    // with its reason, for the next scan to try again. A stop leaves the document as it was.
+    // False when the library went away midway: the scans left stay as they were.
+    private async Task<(int Recognized, int Unrecognized, bool Reachable)> RecognizeAllAsync(CancellationToken cancellationToken)
     {
         var scans = this.seen.Where(d => d.Status == Document.Scan && d.Ocr is null && !this.kept.Contains(d))
             .OrderBy(d => d.Path, StringComparer.Ordinal).ThenBy(d => d.Entry, StringComparer.Ordinal).ToList();
         if (scans.Count == 0)
         {
-            return (0, 0);
+            return (0, 0, true);
         }
         if (!this.CanRecognize())
         {
             this.logger.LogWarning("{Count} scans are not recognized: pdftoppm and tesseract with the rus and kaz languages are not on PATH", scans.Count);
-            return (0, 0);
+            return (0, 0, true);
         }
         var (recognized, unrecognized) = (0, 0);
         this.state.Recognizing = true;
@@ -167,33 +169,37 @@ public sealed class LibraryScanner
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    // As in the first phase: the share dropped, and every scan left would fail the same way. They stay untried.
+                    // As in the first phase: the share dropped, and every scan left would fail the same way. They stay as they were.
                     if (!this.Reachable())
                     {
-                        break;
+                        return (recognized, unrecognized, false);
                     }
                     extraction = Extraction.Refused(Extraction.Scan, $"ocr: {e.GetType().Name}: {e.Message}");
                 }
                 document.Status = extraction.Status;
                 document.Reason = extraction.Reason;
                 document.PageCount = extraction.Pages.Count;
-                document.Ocr = extraction.Status == Document.Indexed ? Document.OcrDone : Document.OcrFailed;
+                document.Ocr = extraction.Status == Document.Indexed ? Document.OcrDone
+                    : extraction.Reason is Ocr.NoText or Ocr.TimedOut ? Document.OcrFailed
+                    : null;
                 try
                 {
                     await this.WriteAsync(document, extraction.Pages, cancellationToken);
                 }
                 catch (Exception e) when (RowRefused(e))
                 {
-                    // The database refuses the text (too much for one search vector): the scan stays a scan, and is not tried again.
+                    // Unlikely (a search vector is per page); not a verdict on the file, so the next scan tries again.
                     this.database.ChangeTracker.Clear();
-                    (document.Status, document.Reason, document.PageCount, document.Ocr) = (Document.Scan, "ocr: the text is too large for the search index", 0, Document.OcrFailed);
+                    var refusal = (e as PostgresException ?? e.InnerException as PostgresException)!;
+                    (document.Status, document.PageCount, document.Ocr) = (Document.Scan, 0, null);
+                    document.Reason = refusal.SqlState == PostgresErrorCodes.ProgramLimitExceeded ? "ocr: the text is too large for the search index" : "ocr: the database refused the text";
                     await this.WriteAsync(document, [], cancellationToken);
                 }
                 if (document.Ocr == Document.OcrDone)
                 {
                     recognized++;
                 }
-                else
+                else if (document.Ocr == Document.OcrFailed)
                 {
                     unrecognized++;
                 }
@@ -203,7 +209,7 @@ public sealed class LibraryScanner
         {
             (this.state.Recognizing, this.state.Current, this.state.Page, this.state.Pages) = (false, null, 0, 0);
         }
-        return (recognized, unrecognized);
+        return (recognized, unrecognized, true);
     }
 
     // A plain file is read where it is; an entry from a temporary copy, as the first phase reads it.

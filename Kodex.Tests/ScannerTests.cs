@@ -617,15 +617,17 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         Assert.All((await this.DocumentsAsync()).Where(d => d.Id != scan.Id), d => Assert.Null(d.Ocr));
     }
 
-    [Fact]
-    public async Task Scan_FailedRecognition_IsNotRetried()
+    [Theory]
+    [InlineData(Ocr.NoText)]
+    [InlineData(Ocr.TimedOut)]
+    public async Task Scan_FailedRecognition_IsNotRetried(string reason)
     {
         this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf(""));
         var calls = 0;
         Func<string, Action<int, int>?, CancellationToken, Task<Extraction>> nothing = (_, _, _) =>
         {
             calls++;
-            return Task.FromResult(Extraction.Refused(Extraction.Scan, "ocr: no text"));
+            return Task.FromResult(Extraction.Refused(Extraction.Scan, reason));
         };
 
         var summary = await this.ScanAsync(recognize: nothing);
@@ -636,8 +638,29 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         Assert.Equal(1, summary.Unrecognized);
         Assert.Equal(Document.Scan, document.Status);
         Assert.Equal(Document.OcrFailed, document.Ocr);
-        Assert.Equal("ocr: no text", document.Reason);
+        Assert.Equal(reason, document.Reason);
         Assert.Equal(0, document.PageCount);
+    }
+
+    [Fact]
+    public async Task Scan_ProgramFailure_IsTriedAgain()
+    {
+        // pdftoppm lost the file on the share between two pages: nothing is known about the file itself.
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf(""));
+        var calls = 0;
+        Func<string, Action<int, int>?, CancellationToken, Task<Extraction>> broken = (_, _, _) =>
+        {
+            calls++;
+            return Task.FromResult(Extraction.Refused(Extraction.Scan, "ocr: I/O Error: Couldn't open file"));
+        };
+
+        var summary = await this.ScanAsync(recognize: broken);
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal((0, 0), (summary.Recognized, summary.Unrecognized));
+        Assert.Equal((Document.Scan, (string?)null, "ocr: I/O Error: Couldn't open file"), (document.Status, document.Ocr, document.Reason));
+
+        await this.ScanAsync(recognize: broken);
+        Assert.Equal(2, calls);
     }
 
     [Fact]
@@ -695,19 +718,19 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf(""));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
+        // The stop comes out of the recognizer (the program is killed); the scan's own token is left alone, so a scanner that
+        // caught it as a failure would go on and write a reason instead of stopping.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => this.ScanAsync(
-            recognize: async (_, page, cancellationToken) =>
+            recognize: (_, page, _) =>
             {
                 page?.Invoke(1, 3);
-                // The service stops in the middle of a page.
-                await stop.CancelAsync();
-                cancellationToken.ThrowIfCancellationRequested();
-                return new Extraction(Extraction.Indexed, ["never"]);
+                throw new OperationCanceledException();
             },
             cancellation: stop.Token));
 
         var document = Assert.Single(await this.DocumentsAsync());
         Assert.Equal(Document.Scan, document.Status);
+        Assert.Equal("no text layer", document.Reason);
         Assert.Null(document.Ocr);
         Assert.Equal(0, await this.PagesAsync(document));
     }
@@ -738,10 +761,12 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         var before = (await this.DocumentsAsync())[0];
         Assert.Equal(Document.Scan, before.Status);
         string? format = null;
+        var copy = "";
 
         var summary = await this.ScanAsync(recognize: (pdf, page, cancellationToken) =>
         {
             // A temporary copy of the entry: the library is read-only.
+            copy = pdf;
             format = TextExtraction.Detect(pdf);
             return Reads("Текст из архива: кладка стен")(pdf, page, cancellationToken);
         });
@@ -753,7 +778,7 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         Assert.Equal(Document.Indexed, after.Status);
         Assert.Equal(Document.OcrDone, after.Ocr);
         Assert.Equal(1L, await this.FoundAsync(after, "архива"));
-        Assert.Empty(Directory.EnumerateFiles(Path.GetTempPath(), "kodex-*.pdf"));
+        Assert.False(File.Exists(copy));
     }
 
     [Fact]
@@ -778,19 +803,128 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task Scan_RecognitionThrows_MarksFailed_AndGoesOn()
+    public async Task Scan_RecognitionThrows_LeavesUntried_AndGoesOn()
     {
         this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf(""));
         this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf("", ""));
         var calls = 0;
 
         var summary = await this.ScanAsync(recognize: (pdf, page, cancellationToken) =>
-            ++calls == 1 ? throw new InvalidOperationException("broken page") : Reads("Распознанный текст нормы")(pdf, page, cancellationToken));
+            ++calls == 1 ? throw new IOException("No space left on device") : Reads("Распознанный текст нормы")(pdf, page, cancellationToken));
 
         var documents = await this.DocumentsAsync();
-        Assert.Equal((1, 1), (summary.Recognized, summary.Unrecognized));
-        Assert.Equal((Document.Scan, Document.OcrFailed), (documents[0].Status, documents[0].Ocr));
-        Assert.Equal("ocr: InvalidOperationException: broken page", documents[0].Reason);
+        Assert.Equal((1, 0), (summary.Recognized, summary.Unrecognized));
+        Assert.Equal((Document.Scan, (string?)null), (documents[0].Status, documents[0].Ocr));
+        Assert.Equal("ocr: IOException: No space left on device", documents[0].Reason);
         Assert.Equal((Document.Indexed, Document.OcrDone), (documents[1].Status, documents[1].Ocr));
+
+        // The next scan tries it again.
+        await this.ScanAsync(recognize: Reads("Распознанный текст нормы"));
+        Assert.Equal(Document.OcrDone, (await this.DocumentsAsync())[0].Ocr);
+    }
+
+    [Fact]
+    public async Task Scan_ArchiveThatNoLongerOpens_IsTriedAgain()
+    {
+        this.folder.AddUnlisted("a.zip", LibraryFolder.Zip(("x.pdf", LibraryFolder.Pdf(""))));
+        this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        var archive = Path.Combine(this.folder.Path, "a.zip");
+        var good = File.ReadAllBytes(archive);
+        var called = false;
+
+        // The archive is read, then overwritten before the scans are recognized.
+        await this.ScanAsync(
+            reading: relative =>
+            {
+                if (relative == "b.pdf")
+                {
+                    File.WriteAllBytes(archive, new byte[100]);
+                }
+            },
+            recognize: (_, _, _) =>
+            {
+                called = true;
+                return Task.FromResult(new Extraction(Extraction.Indexed, ["text"]));
+            });
+
+        var entry = (await this.DocumentsAsync())[0];
+        Assert.False(called);
+        Assert.Equal((Document.Scan, (string?)null), (entry.Status, entry.Ocr));
+        Assert.StartsWith("ocr: InvalidDataException: ", entry.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Scan_LibraryGoneMidway_IsUnavailable_AndLeavesTheRest()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf(""));
+        this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf("", ""));
+        var away = this.folder.Path + "-away";
+        var calls = 0;
+        ScanSummary summary;
+        try
+        {
+            summary = await this.ScanAsync(recognize: (_, _, _) =>
+            {
+                calls++;
+                Directory.Move(this.folder.Path, away);
+                throw new IOException("The network path was not found");
+            });
+        }
+        finally
+        {
+            Directory.Move(away, this.folder.Path);
+        }
+
+        Assert.Equal(LibraryScanner.Unavailable, summary.Error);
+        Assert.Equal(1, calls);
+        Assert.All(await this.DocumentsAsync(), d => Assert.Equal((Document.Scan, "no text layer", (string?)null), (d.Status, d.Reason, d.Ocr)));
+    }
+
+    [Fact]
+    public async Task Scan_InPartlyListedFolder_IsRecognized()
+    {
+        // The listing of the root breaks off after a.pdf, as Linux does at a name over 255 bytes: a.pdf was read all the same.
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf(""));
+        this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        await this.ScanAsync();
+
+        var summary = await this.ScanAsync(
+            listing: (folder, entries) => Path.GetRelativePath(this.folder.Path, folder.FullName) == "." ? Broken(entries.Where(e => e.Name == "a.pdf")) : entries,
+            recognize: Reads("Распознанный текст нормы"));
+
+        Assert.Equal(["."], summary.Unlisted);
+        Assert.Equal(1, summary.Recognized);
+        Assert.Equal(Document.OcrDone, (await this.DocumentsAsync())[0].Ocr);
+
+        static IEnumerable<FileSystemInfo> Broken(IEnumerable<FileSystemInfo> before)
+        {
+            foreach (var entry in before)
+            {
+                yield return entry;
+            }
+            throw new IOException("Input/output error");
+        }
+    }
+
+    [Fact]
+    public async Task Scan_KeptEntriesOfALockedArchive_AreNotRecognized()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "FileShare.None locks the file only on Windows");
+        this.folder.AddUnlisted("a.zip", LibraryFolder.Zip(("x.pdf", LibraryFolder.Pdf(""))));
+        await this.ScanAsync();
+
+        this.folder.AddUnlisted("a.zip", LibraryFolder.Zip(("x.pdf", LibraryFolder.Pdf("", ""))));
+        var called = false;
+        await using (new FileStream(Path.Combine(this.folder.Path, "a.zip"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await this.ScanAsync(recognize: (_, _, _) =>
+            {
+                called = true;
+                return Task.FromResult(new Extraction(Extraction.Indexed, ["text"]));
+            });
+        }
+
+        Assert.False(called);
+        Assert.Null(Assert.Single(await this.DocumentsAsync()).Ocr);
     }
 }
