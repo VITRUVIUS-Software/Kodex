@@ -10,12 +10,16 @@ public sealed class Document
     public const string Unsupported = Extraction.Unsupported;
     public const string Missing = "missing";
 
-    // Validity: whether the norm is in force, set by an administrator (the catalogues carry none); the scanner never touches it.
+    // Validity: whether the norm is in force, set by an administrator or taken from another Kodex (the catalogues carry none); the scanner never touches it.
     public const string InForce = "in-force";
     public const string Replaced = "replaced";
     public const string Withdrawn = "withdrawn";
     public const int ReplacedByLength = 200;
     public const int ValidityNoteLength = 500;
+
+    /// <summary>The columns of validity: a scan never writes them, a mark here always writes them all.</summary>
+    internal static readonly string[] ValidityProperties =
+        [nameof(Validity), nameof(ReplacedBy), nameof(ValidityNote), nameof(ValiditySetBy), nameof(ValiditySetAt), nameof(ValiditySynced)];
 
     // Ocr: whether a scan was recognized; null until tried, and again whenever the file is read anew.
     public const string OcrDone = "done";
@@ -74,4 +78,7 @@ public sealed class Document
     public Id? ValiditySetBy { get; set; }
 
     public DateTimeOffset? ValiditySetAt { get; set; }
+
+    /// <summary>The validity came from the source instance (<see cref="ValiditySync"/>), not from an administrator here.</summary>
+    public bool ValiditySynced { get; set; }
 }

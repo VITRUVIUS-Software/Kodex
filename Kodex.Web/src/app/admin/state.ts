@@ -18,6 +18,14 @@ const failures: Record<string, string> = {
 };
 const failure = (code: string) => failures[code] ?? 'ошибка — см. журнал сервиса';
 
+/** Why statuses could not be taken from Kodex VITRUVIUS (`validitySync.error`). */
+const syncFailures: Record<string, string> = {
+  'source-unreachable': 'Kodex VITRUVIUS не отвечает',
+  'source-invalid': 'ответ Kodex VITRUVIUS не понят',
+  'source-too-large': 'ответ Kodex VITRUVIUS больше 5 МБ',
+};
+const syncFailure = (code: string) => syncFailures[code] ?? 'ошибка — см. журнал сервиса';
+
 /** The reasons the scanner gives (they are English), for the ones that have a fix. Anything else is shown as it came. */
 const reasons: Record<string, string> = {
   'no text layer': 'Нет текстового слоя. Положите рядом версию с текстом.',
@@ -74,6 +82,7 @@ export class StatePage {
   protected readonly when = when;
   protected readonly bytes = bytes;
   protected readonly failure = failure;
+  protected readonly syncFailure = syncFailure;
   /** The folders the scan names ('.' is the root) as the paths the page shows everywhere else. */
   protected readonly unlistedPaths = (folders: string[]) => folders.map((f) => (f === '.' ? '/library' : `/library/${f}`)).join(', ');
   protected readonly reason = (r: string | null) => (r && reasons[r]) ?? r ?? '';

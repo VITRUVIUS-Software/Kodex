@@ -536,9 +536,6 @@ public sealed class LibraryScanner
         document.Ocr = null;
     }
 
-    private static readonly string[] ValidityProperties =
-        [nameof(Document.Validity), nameof(Document.ReplacedBy), nameof(Document.ValidityNote), nameof(Document.ValiditySetBy), nameof(Document.ValiditySetAt)];
-
     // One transaction per document, so a failure leaves no document with half its pages.
     // Null pages keep the text and only rebuild the search vector, whose designation and title parts may have changed.
     private async Task WriteAsync(Document document, IReadOnlyList<string>? pages, CancellationToken cancellationToken)
@@ -548,7 +545,7 @@ public sealed class LibraryScanner
             this.database.Update(document);
             // The scan read the row at its start; an administrator may have set the validity since. The scan never writes it.
             var entry = this.database.Entry(document);
-            foreach (var property in ValidityProperties)
+            foreach (var property in Document.ValidityProperties)
             {
                 entry.Property(property).IsModified = false;
             }
@@ -682,7 +679,7 @@ internal sealed class LimitedStream : Stream
         this.left -= count;
         if (this.left < 0)
         {
-            throw new InvalidDataException("An archive entry is larger than it declared.");
+            throw new InvalidDataException("More bytes than the limit allows.");
         }
     }
 }

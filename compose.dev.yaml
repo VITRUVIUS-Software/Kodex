@@ -5,3 +5,6 @@ services:
     build: .
   kodex:
     build: .
+    environment:
+      # A developer's instance takes no statuses from Kodex VITRUVIUS.
+      Kodex__ValiditySource: ""

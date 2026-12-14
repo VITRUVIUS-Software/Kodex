@@ -70,6 +70,9 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ScanState>();
 builder.Services.AddScoped<LibraryScanner>();
 builder.Services.AddHostedService<ScanLoop>();
+builder.Services.AddHttpClient(ValiditySync.HttpClient, client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<ValiditySyncState>();
+builder.Services.AddHostedService<ValiditySync>();
 
 // Half a setting would quietly make the whole instance one organization, and open what people share to strangers.
 if (new[] { "ServerClientId", "ServerSecret" }.Count(name => !string.IsNullOrEmpty(builder.Configuration["Kodex:Identity:" + name])) is var given

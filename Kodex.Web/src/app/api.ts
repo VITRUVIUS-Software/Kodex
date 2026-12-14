@@ -26,12 +26,14 @@ export interface Hit {
   snippet: string;
   validity: Validity;
   replacedBy: string | null;
+  /** The validity came from Kodex VITRUVIUS, not from an administrator here. */
+  validitySynced: boolean;
   /** The text was recognized from a scan and may have errors. */
   ocr: boolean;
 }
 export interface Section { section: string; count: number }
 /** A row of a section's list. */
-export interface ListedDocument { id: string; designation: string | null; title: string; section: string; status: 'indexed' | 'scan' | 'unsupported'; validity: Validity; replacedBy: string | null; ocr: boolean }
+export interface ListedDocument { id: string; designation: string | null; title: string; section: string; status: 'indexed' | 'scan' | 'unsupported'; validity: Validity; replacedBy: string | null; validitySynced: boolean; ocr: boolean }
 
 export interface NormDocument {
   id: string;
@@ -50,7 +52,10 @@ export interface NormDocument {
   replacedBy: string | null;
   replacedById: string | null;
   validityNote: string | null;
+  /** With `validitySynced`, when Kodex VITRUVIUS set it. */
   validitySetAt: string | null;
+  /** The validity came from Kodex VITRUVIUS; an administrator's own status here replaces it for good. */
+  validitySynced: boolean;
   /** The text was recognized from a scan and may have errors. */
   ocr: boolean;
 }
@@ -83,7 +88,7 @@ export interface Mark {
 
 export interface Favorite { documentId: string; designation: string | null; title: string; status: DocumentStatus; addedAt: string }
 
-export interface PackDocument { id: string; designation: string | null; title: string; section: string; status: DocumentStatus; validity: Validity; replacedBy: string | null; ocr: boolean }
+export interface PackDocument { id: string; designation: string | null; title: string; section: string; status: DocumentStatus; validity: Validity; replacedBy: string | null; validitySynced: boolean; ocr: boolean }
 export interface Pack {
   id: string;
   name: string;
@@ -132,6 +137,8 @@ export interface AdminState {
   databaseBytes: number;
   libraryBytes: number;
   scanMinutes: number;
+  /** Statuses from Kodex VITRUVIUS; null when the instance has no source. `error` is a code: the last try changed nothing. */
+  validitySync: { source: string; checkedAt: string | null; applied: number; error: string | null } | null;
 }
 export interface Problem { id: string; path: string; entry: string | null; status: 'scan' | 'unsupported'; reason: string | null; indexedAt: string }
 export interface Settings { name: string; anonymousRead: boolean; ssoAccess: 'all' | 'list'; scanMinutes: number; cloudFragments: boolean; /** Read only: organizations come from VITRUVIUS. */ organizations?: boolean }

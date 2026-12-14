@@ -20,7 +20,7 @@
             <p>{{ d.validityNote }}</p>
           }
           @if (d.validitySetAt) {
-            <small>Отмечено {{ date(d.validitySetAt) }}</small>
+            <small>Отмечено {{ date(d.validitySetAt) }}@if (d.validitySynced) { по данным Kodex VITRUVIUS}</small>
           }
         </div>
       }
@@ -192,6 +192,9 @@
         <textarea id="validity-note" class="field" rows="3" placeholder="Например: приказ № … от …" maxlength="500" [value]="e.note" (input)="patchValidity({ note: $any($event.target).value })"></textarea>
       }
       <p class="hint">Документ остаётся в поиске; читатели и агент Kaska видят пометку.</p>
+      @if (doc()?.validitySynced) {
+        <p class="hint synced">Ваш статус главнее данных VITRUVIUS: после сохранения сверка этот документ не меняет.</p>
+      }
       @if (validityProblem()) {
         <p class="bad" role="alert">{{ validityProblem() }}</p>
       }

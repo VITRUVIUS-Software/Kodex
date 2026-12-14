@@ -48,7 +48,7 @@ describe('snippetParts', () => {
   });
 });
 
-const hit = (documentId: string, page: number): Hit => ({ documentId, designation: documentId, title: 't' + documentId, section: 's', page, snippet: '', validity: 'in-force', replacedBy: null, ocr: false });
+const hit = (documentId: string, page: number): Hit => ({ documentId, designation: documentId, title: 't' + documentId, section: 's', page, snippet: '', validity: 'in-force', replacedBy: null, validitySynced: false, ocr: false });
 
 describe('groupHits', () => {
   it('keeps the order of first appearance and collects later hits under the document', () => {
