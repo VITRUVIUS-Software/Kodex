@@ -10,7 +10,7 @@ public sealed class Document
     public const string Unsupported = Extraction.Unsupported;
     public const string Missing = "missing";
 
-    // Validity: whether the norm is in force, set by an administrator (the catalogues carry none); the scanner never touches it.
+    // Validity: whether the norm is in force, set by an administrator or taken from another Kodex (the catalogues carry none); the scanner never touches it.
     public const string InForce = "in-force";
     public const string Replaced = "replaced";
     public const string Withdrawn = "withdrawn";
@@ -74,4 +74,7 @@ public sealed class Document
     public Id? ValiditySetBy { get; set; }
 
     public DateTimeOffset? ValiditySetAt { get; set; }
+
+    /// <summary>The validity came from the source instance (<see cref="ValiditySync"/>), not from an administrator here.</summary>
+    public bool ValiditySynced { get; set; }
 }

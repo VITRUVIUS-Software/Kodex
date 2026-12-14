@@ -537,7 +537,7 @@ public sealed class LibraryScanner
     }
 
     private static readonly string[] ValidityProperties =
-        [nameof(Document.Validity), nameof(Document.ReplacedBy), nameof(Document.ValidityNote), nameof(Document.ValiditySetBy), nameof(Document.ValiditySetAt)];
+        [nameof(Document.Validity), nameof(Document.ReplacedBy), nameof(Document.ValidityNote), nameof(Document.ValiditySetBy), nameof(Document.ValiditySetAt), nameof(Document.ValiditySynced)];
 
     // One transaction per document, so a failure leaves no document with half its pages.
     // Null pages keep the text and only rebuild the search vector, whose designation and title parts may have changed.
@@ -682,7 +682,7 @@ internal sealed class LimitedStream : Stream
         this.left -= count;
         if (this.left < 0)
         {
-            throw new InvalidDataException("An archive entry is larger than it declared.");
+            throw new InvalidDataException("More bytes than the limit allows.");
         }
     }
 }

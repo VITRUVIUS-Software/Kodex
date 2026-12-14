@@ -94,12 +94,13 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         // The administrator answers while the scan reads the edited file: after the scan took its snapshot of the rows.
         this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Completely new wording after the amendment"));
         await this.ScanAsync(_ => this.database.QueryAsync<int>(
-            $"update kodex.documents set validity = 'withdrawn', validity_set_at = now() where id = '{before.Id}'; select 0").GetAwaiter().GetResult());
+            $"update kodex.documents set validity = 'withdrawn', validity_set_at = now(), validity_synced = true where id = '{before.Id}'; select 0").GetAwaiter().GetResult());
 
         var after = Assert.Single(await this.DocumentsAsync());
         Assert.Contains("amendment", await this.TextAsync(after));
         Assert.Equal(Document.Withdrawn, after.Validity);
         Assert.NotNull(after.ValiditySetAt);
+        Assert.True(after.ValiditySynced);
     }
 
     [Fact]

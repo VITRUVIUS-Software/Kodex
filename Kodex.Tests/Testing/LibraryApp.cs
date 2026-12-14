@@ -19,10 +19,10 @@ public sealed class LibraryApp : IAsyncDisposable
     private readonly WebApplicationFactory<Program> app;
     private HttpClient? client;
 
-    private LibraryApp(KodexDatabase database)
+    private LibraryApp(KodexDatabase database, Action<IServiceCollection>? configure, Dictionary<string, string?>? settings)
     {
         this.database = database;
-        this.app = database.App(settings: new() { ["Kodex:Library"] = this.Folder.Path });
+        this.app = database.App(configure, new(settings ?? []) { ["Kodex:Library"] = this.Folder.Path });
     }
 
     public LibraryFolder Folder { get; } = new();
@@ -32,10 +32,10 @@ public sealed class LibraryApp : IAsyncDisposable
     public WebApplicationFactory<Program> App => this.app;
 
     /// <summary>Empties the index and sets anonymous reading before the app answers anything, so no stale settings are cached.</summary>
-    public static async Task<LibraryApp> StartAsync(KodexDatabase database, bool anonymousRead)
+    public static async Task<LibraryApp> StartAsync(KodexDatabase database, bool anonymousRead, Action<IServiceCollection>? configure = null, Dictionary<string, string?>? settings = null)
     {
         await database.QueryAsync<int>($"delete from kodex.pack_documents; delete from kodex.packs; delete from kodex.marks; delete from kodex.favorites; delete from kodex.pages; delete from kodex.documents; update kodex.settings set anonymous_read = {anonymousRead}; select 0");
-        return new LibraryApp(database);
+        return new LibraryApp(database, configure, settings);
     }
 
     /// <summary>Scans; scans are not recognized unless <paramref name="setup"/> gives the scanner a recognizer.</summary>

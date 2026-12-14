@@ -22,7 +22,23 @@ public static class NormsEndpoints
         norms.MapGet("/documents/{id}/file", FileAsync);
         norms.MapGet("/documents/{id}/pages/{page:int}", PageAsync);
         norms.MapPut("/documents/{id}/validity", ValidityAsync).RequireAuthorization(Person.AdminPolicy);
+        // Designations and statuses only, for other instances (ValiditySync): open even while reading needs a sign-in.
+        app.MapGet("/api/validity", GivenAsync).AllowAnonymous();
     }
+
+    /// <summary>
+    /// The statuses marked here by hand, of documents still in the library. Statuses taken from a source are not given on:
+    /// an instance set as its own source, or two set as each other's, would keep a status alive after it was corrected.
+    /// </summary>
+    private static async Task<IResult> GivenAsync(KodexDbContext database, CancellationToken cancellationToken) =>
+        Results.Json(new
+        {
+            documents = await database.Set<Document>()
+                .Where(d => d.Status != Document.Missing && !d.ValiditySynced && d.Validity != Document.InForce && d.DesignationKey != null)
+                .OrderBy(d => d.DesignationKey).ThenBy(d => d.Path)
+                .Select(d => new ValiditySync.Entry(d.Designation, d.DesignationKey, d.Validity, d.ReplacedBy, d.ValidityNote, d.ValiditySetAt))
+                .ToListAsync(cancellationToken),
+        });
 
     /// <summary>What an administrator says about a document's validity; <c>replacedBy</c> only with <c>replaced</c>.</summary>
     public sealed record ValidityInput(string? Validity, string? ReplacedBy, string? Note);
@@ -59,6 +75,7 @@ public static class NormsEndpoints
                 replacedById = await ReplacementAsync(document, database, cancellationToken),
                 validityNote = document.ValidityNote,
                 validitySetAt = document.ValiditySetAt,
+                validitySynced = document.ValiditySynced,
                 ocr = document.Ocr == Document.OcrDone,
             };
 
@@ -108,6 +125,8 @@ public static class NormsEndpoints
         document.ValidityNote = validity == Document.InForce ? null : note;
         document.ValiditySetBy = user.PersonId();
         document.ValiditySetAt = DateTimeOffset.UtcNow;
+        // Marked here: the sync leaves it alone from now on.
+        document.ValiditySynced = false;
         await database.SaveChangesAsync(cancellationToken);
         return Results.Json(await CardAsync(document, database, cancellationToken));
     }
@@ -151,7 +170,7 @@ public static class NormsEndpoints
 
     private static async Task<IResult> PageAsync(string id, int page, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
-        var document = await Present(database, id).Select(d => new { d.Id, d.Designation, d.PageCount, d.Validity, d.ReplacedBy, Ocr = d.Ocr == Document.OcrDone }).FirstOrDefaultAsync(cancellationToken);
+        var document = await Present(database, id).Select(d => new { d.Id, d.Designation, d.PageCount, d.Validity, d.ReplacedBy, d.ValiditySynced, Ocr = d.Ocr == Document.OcrDone }).FirstOrDefaultAsync(cancellationToken);
         if (document is null)
         {
             return NotFound();
@@ -165,10 +184,10 @@ public static class NormsEndpoints
         // Marks belong to people: an anonymous reader gets the page without the field.
         if (user.PersonId() is not { } viewer)
         {
-            return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, validity = document.Validity, replacedBy = document.ReplacedBy, ocr = document.Ocr, text });
+            return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, validity = document.Validity, replacedBy = document.ReplacedBy, validitySynced = document.ValiditySynced, ocr = document.Ocr, text });
         }
         var marks = await MarksEndpoints.VisibleAsync(database, organizations, viewer, all => all.Where(m => m.DocumentId == document.Id && m.Page == page).OrderBy(m => m.CreatedAt), cancellationToken);
-        return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, validity = document.Validity, replacedBy = document.ReplacedBy, ocr = document.Ocr, text, marks });
+        return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, validity = document.Validity, replacedBy = document.ReplacedBy, validitySynced = document.ValiditySynced, ocr = document.Ocr, text, marks });
     }
 
     private static string FileName(Document document) => Path.GetFileName(document.Entry ?? document.Path);

@@ -146,6 +146,14 @@ If the document folder is not reachable (the network drive did not mount or drop
 sudo docker compose logs kodex
 ```
 
+## Validity from Kodex VITRUVIUS
+
+Kodex can take the validity of norms from another instance, Kodex VITRUVIUS, where our administrators mark them. At start and then once a day it asks for the list of replaced and withdrawn documents and sets the status of its own documents with the same designation (exactly, the year included). A document without a designation is not matched. Above the text of such a document the date reads "по данным Kodex VITRUVIUS".
+
+Your own status wins: once an administrator here sets one, even "in force", the sync never touches that document again. When Kodex VITRUVIUS drops a document from its list, a status that came from there goes back to "in force". The page «Состояние» shows when the sync ran and how many documents have their status from there; when it failed, it shows why, and no status was changed.
+
+The source is `KODEX_VALIDITY_SOURCE` in `.env` (the variable `Kodex__ValiditySource`), its base address without `/api`. Empty: no sync, and Kodex connects nowhere. Only a GET goes out, without sign-in and without any data of the organization: no documents, names or marks. Every Kodex also gives, at `/api/validity` and without sign-in, the designations and statuses its administrators marked, without texts or file names.
+
 ## Fragments and cloud models
 
 The Kaska Studio agent reads pages of the norms from Kodex and may send them to a cloud AI model, that is any model not running on the engineer's computer. An administrator allows it: "Админка → Настройки" (Administration → Settings), the switch "Разрешить отправлять фрагменты документов облачным моделям ИИ" (allow sending fragments of documents to cloud AI models). It is off by default. Switch it on if the documents' licenses allow it.

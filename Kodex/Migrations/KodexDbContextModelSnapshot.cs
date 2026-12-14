@@ -125,6 +125,10 @@ namespace Kodex.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("validity_set_by");
 
+                    b.Property<bool>("ValiditySynced")
+                        .HasColumnType("boolean")
+                        .HasColumnName("validity_synced");
+
                     b.HasKey("Id")
                         .HasName("pk_documents");
 

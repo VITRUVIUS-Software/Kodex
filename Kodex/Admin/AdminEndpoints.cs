@@ -22,7 +22,7 @@ public static class AdminEndpoints
 
     internal sealed record Problem(string Path, string? Entry, string Status, string? Reason, DateTimeOffset IndexedAt);
 
-    private static async Task<IResult> StateAsync(ScanState scan, KodexDbContext database, IMemoryCache cache, CancellationToken cancellationToken)
+    private static async Task<IResult> StateAsync(ScanState scan, ValiditySyncState sync, IConfiguration configuration, KodexDbContext database, IMemoryCache cache, CancellationToken cancellationToken)
     {
         var counts = await database.Set<Document>().GroupBy(d => d.Status).Select(g => new { Status = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Status, g => g.Count, cancellationToken);
@@ -42,6 +42,7 @@ public static class AdminEndpoints
             // Plain files only: an entry's Size is its archive's, which is counted once as the archive itself.
             libraryBytes = await database.Set<Document>().Where(d => d.Status != Document.Missing && d.Entry == null).SumAsync(d => d.Size, cancellationToken),
             scanMinutes = (await Settings.ReadAsync(database, cache, cancellationToken)).ScanMinutes,
+            validitySync = ValiditySync.SourceOf(configuration) is { } source ? new { source, checkedAt = sync.CheckedAt, applied = sync.Applied, error = sync.Error } : null,
         });
     }
 

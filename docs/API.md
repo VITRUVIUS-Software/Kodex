@@ -93,13 +93,13 @@ Answer: an array of hits, at most `limit`. First the documents whose designation
 ```json
 [
   { "documentId": "…", "designation": "ГОСТ 10060-2012", "title": "Бетоны. Методы определения морозостойкости", "section": "Бетоны", "page": 1,
-    "snippet": "Морозостойкость бетона определяют базовым методом…", "validity": "in-force", "replacedBy": null, "ocr": false }
+    "snippet": "Морозостойкость бетона определяют базовым методом…", "validity": "in-force", "replacedBy": null, "validitySynced": false, "ocr": false }
 ]
 ```
 
 - `designation` may be null (the file has none). `title` never repeats the designation (a file named only by its designation has it as the title).
 - `page` is 1 for a designation hit.
-- `validity`, `replacedBy`, `ocr`: as on the document; a replaced or withdrawn document is still found.
+- `validity`, `replacedBy`, `validitySynced`, `ocr`: as on the document; a replaced or withdrawn document is still found.
 - `snippet`: up to 300 characters of plain text. A hit is between U+E000 and U+E001; everything else is text as it is in the norm (it may contain `<` or `&`) and must never be fed to an HTML renderer.
 
 ### `GET /api/norms/sections?q=&pack=` — reader
@@ -117,7 +117,7 @@ A section is the first-level folder (or the catalogue's group, or a sidecar's `s
 The documents of a section, of a pack, or all of them, by designation, then by title; scans and unreadable files included. A pack that does not exist or the caller cannot see: `404 not-found`.
 
 ```json
-[ { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "Бетоны", "status": "indexed", "validity": "in-force", "replacedBy": null, "ocr": false } ]
+[ { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "Бетоны", "status": "indexed", "validity": "in-force", "replacedBy": null, "validitySynced": false, "ocr": false } ]
 ```
 
 ### `GET /api/norms/documents/{id}` — reader
@@ -125,7 +125,7 @@ The documents of a section, of a pack, or all of them, by designation, then by t
 ```json
 { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "…", "sourceUrl": null,
   "fileName": "ГОСТ 10060-2012 Бетоны.doc", "entry": null, "format": "doc", "status": "indexed", "reason": null, "pageCount": 1, "sha256": "…",
-  "validity": "replaced", "replacedBy": "ГОСТ 10060-2022", "replacedById": "…", "validityNote": "Приказ № 12", "validitySetAt": "…", "ocr": false }
+  "validity": "replaced", "replacedBy": "ГОСТ 10060-2022", "replacedById": "…", "validityNote": "Приказ № 12", "validitySetAt": "…", "validitySynced": false, "ocr": false }
 ```
 
 - `sha256`: of the file. A file replaced in the library keeps its `id`: a client that keeps copies keys them by this.
@@ -133,9 +133,10 @@ The documents of a section, of a pack, or all of them, by designation, then by t
 - `format`: `pdf`, `docx`, `doc`, `html`, `zip`, `rar`, `unknown`.
 - `status`: `indexed`, `scan` (pictures only, no text), `unsupported` (could not be read; `reason` says why). A document gone from the library is `404 not-found`.
 - `pageCount`: pages of a PDF; for DOCX, DOC and HTML, parts of about 3000 characters cut between paragraphs. 0 for scans and unsupported files.
-- `validity`: whether the norm is in force, as an administrator said (`PUT …/validity`): `in-force` (also every document nobody marked), `replaced`, `withdrawn`. A scan never changes it.
+- `validity`: whether the norm is in force, as an administrator said (`PUT …/validity`) or as the source instance says (`validitySynced`, see `GET /api/validity`): `in-force` (also every document nobody marked), `replaced`, `withdrawn`. A scan never changes it.
 - `replacedBy`: the designation of the replacement as typed, for `replaced` only. `replacedById`: a document of the library with the same designation (spelling noise ignored), indexed ones first; null when there is none.
-- `validityNote`, `validitySetAt`: the administrator's note and when it was set; null for a document nobody marked.
+- `validityNote`, `validitySetAt`: the administrator's note and when it was set (with `validitySynced`, the source's); null for a document nobody marked.
+- `validitySynced`: the validity came from the source instance (`Kodex__ValiditySource`), not from an administrator here. An administrator's mark always wins: after `PUT …/validity` it is false and the sync leaves the document alone for good, even when the mark is `in-force`.
 - `ocr`: true when the text was recognized from a scan (Tesseract, after the files are read): it may have errors, and a client should say so and send the reader to the original pages. A scan that could not be recognized stays `scan`, its `reason` starting with `ocr:`. With `ocr: no text` or `ocr: timed out` it is not tried again until the file changes (`counts.unrecognized`); any other `ocr:` reason (a program failed, the file could not be read) is tried again at the next scan.
 
 Errors: `404 not-found`.
@@ -146,7 +147,7 @@ Errors: `404 not-found`.
 { "validity": "replaced", "replacedBy": "ГОСТ 10060-2022", "note": "Приказ № 12" }
 ```
 
-Answer: the document, as `GET /api/norms/documents/{id}`. Text is trimmed. `replacedBy` is kept for `replaced` only and required there; `note` is dropped for `in-force`.
+Answer: the document, as `GET /api/norms/documents/{id}`, with `validitySynced: false`. Text is trimmed. `replacedBy` is kept for `replaced` only and required there; `note` is dropped for `in-force`.
 
 Errors: `400 validity-invalid`, `replaced-by-required`, `replaced-by-too-long`, `note-too-long`; `404 not-found`.
 
@@ -159,12 +160,25 @@ Errors: `404 not-found`; `404 file-missing` when the file is gone or locked sinc
 ### `GET /api/norms/documents/{id}/pages/{page}` — reader
 
 ```json
-{ "documentId": "…", "designation": "…", "page": 1, "pageCount": 12, "validity": "in-force", "replacedBy": null, "ocr": false, "text": "…", "marks": [ /* mark, see Marks */ ] }
+{ "documentId": "…", "designation": "…", "page": 1, "pageCount": 12, "validity": "in-force", "replacedBy": null, "validitySynced": false, "ocr": false, "text": "…", "marks": [ /* mark, see Marks */ ] }
 ```
 
-`validity`, `replacedBy`, `ocr`: as on the document. `marks`: the marks on this page the caller can see, oldest first. Absent for an anonymous reader.
+`validity`, `replacedBy`, `validitySynced`, `ocr`: as on the document. `marks`: the marks on this page the caller can see, oldest first. Absent for an anonymous reader.
 
 Errors: `404 not-found`; `404 page-not-found` (page outside 1…`pageCount`, or a scan).
+
+### `GET /api/validity` — anonymous, also while anonymous reading is off
+
+The statuses this instance gives to others: Kodex VITRUVIUS to the instances of organizations (`Kodex__ValiditySource`).
+
+```json
+{ "documents": [ { "designation": "ГОСТ 10060-2012", "designationKey": "гост-10060-2012", "validity": "replaced", "replacedBy": "ГОСТ 10060-2022", "note": "Приказ № 12", "setAt": "…" } ] }
+```
+
+- Only `replaced` and `withdrawn` marked by an administrator here (`validitySynced: false`), of documents with a designation still in the library. Statuses taken from a source are not given on, so instances pointed at each other cannot keep a corrected status alive.
+- Designations and statuses only: no titles, texts, paths or file names.
+
+**The sync** (an instance with `Kodex__ValiditySource`): at start and then every 24 hours it asks `<source>/api/validity` (30 s timeout, at most 5 MB) and, in one transaction, sets the documents whose `designationKey` matches exactly (the year included) and that no administrator here marked: `validity`, `replacedBy`, `validityNote`, `validitySetAt` from the source, `validitySynced: true`. Of several entries with one key the latest `setAt` wins. A document set by the sync whose key is gone from the source is `in-force` again (the source corrected a mistake). A document without a designation is never matched. A source that fails, answers with anything but this object, or with an entry that is not a valid status changes nothing: the error is in `GET /api/admin/state` and in the log.
 
 ## People
 
@@ -286,12 +300,12 @@ A pack is a named set of documents.
 ```json
 { "id": "…", "name": "Бетоны", "visibility": "organization", "owner": { "id": "…", "name": "Анна" }, "mine": true,
   "sharedWith": [ { "id": "…", "name": "…" } ],
-  "documents": [ { "id": "…", "designation": "…", "title": "…", "section": "…", "status": "indexed", "validity": "in-force", "replacedBy": null, "ocr": false } ] }
+  "documents": [ { "id": "…", "designation": "…", "title": "…", "section": "…", "status": "indexed", "validity": "in-force", "replacedBy": null, "validitySynced": false, "ocr": false } ] }
 ```
 
 - `visibility`: as for marks, plus `everyone` — a pack of the administrators («для всех»): no `owner` (null), seen by every admitted person and, while anonymous reading is on, by anonymous readers.
 - `sharedWith` is filled for the owner only; empty for everyone else.
-- `documents` by designation (or title); a document gone from the library stays with `status: "missing"`. `validity`, `replacedBy`, `ocr`: as on the document.
+- `documents` by designation (or title); a document gone from the library stays with `status: "missing"`. `validity`, `replacedBy`, `validitySynced`, `ocr`: as on the document.
 - Changed by its owner; a pack `everyone` by any administrator. The people it is shared with only read it.
 - The packs of a person who is removed or not admitted are seen by nobody.
 
@@ -332,7 +346,8 @@ Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pa
   "scan": { "running": false, "total": 4, "done": 4, "current": null, "recognizing": false, "page": 0, "pages": 0, "startedAt": "…", "finishedAt": "…", "nextAt": "…",
             "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "recognized": 0, "unrecognized": 0, "error": null, "unlisted": [] } },
   "counts": { "indexed": 3, "scan": 1, "unsupported": 0, "missing": 0, "replaced": 1, "withdrawn": 0, "recognized": 0, "unrecognized": 0 },
-  "pages": 3, "databaseBytes": 8140467, "libraryBytes": 42962, "scanMinutes": 10
+  "pages": 3, "databaseBytes": 8140467, "libraryBytes": 42962, "scanMinutes": 10,
+  "validitySync": { "source": "https://kodex.vitruvius.example", "checkedAt": "…", "applied": 12, "error": null }
 }
 ```
 
@@ -342,6 +357,7 @@ Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pa
 - `scan.nextAt`: when the timer scans next (it waits `scanMinutes` after its own scan ends; a manual scan does not move it); null while the timer is off.
 - `counts`: documents by status; `replaced` and `withdrawn` count documents in the library by `validity`; `recognized`, indexed documents whose text was recognized from a scan; `unrecognized`, scans not tried again until their file changes (no text, or a page timed out; `scan` counts them too).
 - `libraryBytes`: the size of the files in the library (a ZIP counted once).
+- `validitySync`: null without `Kodex__ValiditySource`. `checkedAt`: the last try, null before the first. `applied`: documents in the library whose validity now comes from the source, as counted after the last successful sync. `error`: why the last try changed nothing — `source-unreachable` (no answer, timeout, an HTTP error), `source-invalid` (not the expected JSON, or an entry that is not a valid status), `source-too-large` (over 5 MB), `sync-failed` (see the log); null after a success.
 
 ### `GET /api/admin/problems?status=` — admin
 
@@ -391,6 +407,7 @@ Environment variables of the image (everything else is in the settings above):
 | `Kodex__Identity__Audience` | `kodex` | the audience VITRUVIUS tokens must have |
 | `Kodex__Identity__ServerClientId`, `Kodex__Identity__ServerSecret` | empty | a server client with the scope `identity.organizations`: organizations come from VITRUVIUS; empty = the whole instance is one organization |
 | `Kodex__Identity__ClientId` | empty | this instance's client at the sign-in server; empty = no VITRUVIUS sign-in in the browser |
+| `Kodex__ValiditySource` | empty | another Kodex (Kodex VITRUVIUS) to take validity from, its base address without `/api`; empty = no sync (see `GET /api/validity`) |
 | `Kodex__PublicUrl` | empty | the address people open Kodex at; empty = taken from the request (wrong behind an HTTPS proxy) |
 
 Commands of the image: `migrate` (brings the database schema up to date, then exits), `admin add "<name>"` (an administrator with a key, printed once), `admin add --account <sub> "<name>"` (an administrator who signs in with that VITRUVIUS account; a removed person with that account is restored, and the command says so). An `http://` authority is logged as a warning at start: the signing keys are fetched unencrypted.

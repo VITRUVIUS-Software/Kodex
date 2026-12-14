@@ -36,6 +36,9 @@ services:
       # This instance's name at the sign-in server, and the address people open Kodex at: both for «Войти через VITRUVIUS» in the browser.
       Kodex__Identity__ClientId: ${KODEX_IDENTITY_CLIENT_ID:-}
       Kodex__PublicUrl: ${KODEX_PUBLIC_URL:-}
+      # Another Kodex to take validity statuses from, without /api; empty = no sync, Kodex asks nobody.
+      # При выкатке — адрес Kodex VITRUVIUS.
+      Kodex__ValiditySource: ${KODEX_VALIDITY_SOURCE:-}
     ports:
       - "${KODEX_PORT:-8080}:8080"
     # The organization's documents, read-only: Kodex never changes them.
