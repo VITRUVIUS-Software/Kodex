@@ -152,7 +152,7 @@ Kodex can take the validity of norms from another instance, Kodex VITRUVIUS, whe
 
 Your own status wins: once an administrator here sets one, even "in force", the sync never touches that document again. When Kodex VITRUVIUS drops a document from its list, a status that came from there goes back to "in force". The page «Состояние» shows when the sync ran and how many documents have their status from there; when it failed, it shows why, and no status was changed.
 
-The source is `KODEX_VALIDITY_SOURCE` in `.env` (the variable `Kodex__ValiditySource`), its base address without `/api`. Empty: no sync, and Kodex connects nowhere. Only a GET goes out, without sign-in and without any data of the organization: no documents, names or marks. Every Kodex also gives, at `/api/validity` and without sign-in, the designations and statuses its administrators marked, without texts or file names.
+The source is `KODEX_VALIDITY_SOURCE` in `.env` (the variable `Kodex__ValiditySource`), its base address without `/api`. Empty: no sync, and Kodex connects nowhere. Only a GET goes out, without sign-in and without any data of the organization: no documents, names or marks. Your own statuses are not given to anyone: `/api/validity`, where an instance gives its designations and statuses without sign-in, is switched on only at Kodex VITRUVIUS (`KODEX_VALIDITY_PUBLISH=true`); everywhere else it answers 404.
 
 ## Fragments and cloud models
 

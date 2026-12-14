@@ -22,7 +22,8 @@ public static class NormsEndpoints
         norms.MapGet("/documents/{id}/file", FileAsync);
         norms.MapGet("/documents/{id}/pages/{page:int}", PageAsync);
         norms.MapPut("/documents/{id}/validity", ValidityAsync).RequireAuthorization(Person.AdminPolicy);
-        // Designations and statuses only, for other instances (ValiditySync): open even while reading needs a sign-in.
+        // Designations and statuses only, for other instances (ValiditySync): open even while reading needs a sign-in,
+        // and given only where Kodex:ValidityPublish is on (Kodex VITRUVIUS): an organization's marks and notes stay its own.
         app.MapGet("/api/validity", GivenAsync).AllowAnonymous();
     }
 
@@ -30,8 +31,8 @@ public static class NormsEndpoints
     /// The statuses marked here by hand, of documents still in the library. Statuses taken from a source are not given on:
     /// an instance set as its own source, or two set as each other's, would keep a status alive after it was corrected.
     /// </summary>
-    private static async Task<IResult> GivenAsync(KodexDbContext database, CancellationToken cancellationToken) =>
-        Results.Json(new
+    private static async Task<IResult> GivenAsync(KodexDbContext database, IConfiguration configuration, CancellationToken cancellationToken) =>
+        !configuration.GetValue<bool>("Kodex:ValidityPublish") ? NotFound() : Results.Json(new
         {
             documents = await database.Set<Document>()
                 .Where(d => d.Status != Document.Missing && !d.ValiditySynced && d.Validity != Document.InForce && d.DesignationKey != null)
@@ -127,6 +128,11 @@ public static class NormsEndpoints
         document.ValiditySetAt = DateTimeOffset.UtcNow;
         // Marked here: the sync leaves it alone from now on.
         document.ValiditySynced = false;
+        // All of them, changed or not: a sync may have written the row since it was read, and must not leave its note or flag on this mark.
+        foreach (var property in Document.ValidityProperties)
+        {
+            database.Entry(document).Property(property).IsModified = true;
+        }
         await database.SaveChangesAsync(cancellationToken);
         return Results.Json(await CardAsync(document, database, cancellationToken));
     }

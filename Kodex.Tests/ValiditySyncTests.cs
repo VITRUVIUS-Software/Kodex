@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Kodex.Library;
 using Kodex.Tests.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
@@ -23,7 +25,7 @@ public sealed class ValiditySyncTests(KodexDatabase database)
     [Fact]
     public async Task Source_gives_only_manual_marks_without_paths_and_without_signing_in()
     {
-        await using var library = await LibraryApp.StartAsync(database, anonymousRead: false);
+        await using var library = await LibraryApp.StartAsync(database, anonymousRead: false, settings: Publish());
         var replaced = library.Folder.Add(LibraryFolder.Sp, 10, 91, "СП РК 77.91-1-2077", "Заменён", "a.docx", LibraryFolder.Docx([$"А {Guid.NewGuid()}"]));
         var withdrawn = library.Folder.Add(LibraryFolder.Sp, 10, 92, "СП РК 77.92-1-2077", "Отменён", "b.docx", LibraryFolder.Docx([$"Б {Guid.NewGuid()}"]));
         library.Folder.Add(LibraryFolder.Sp, 10, 93, "СП РК 77.93-1-2077", "Действует", "c.docx", LibraryFolder.Docx([$"В {Guid.NewGuid()}"]));
@@ -66,9 +68,11 @@ public sealed class ValiditySyncTests(KodexDatabase database)
         var setAt = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
         // Typed differently there: matched by the key, not the spelling.
         this.source.Answer = () => Json(
-            Entry("CП РК 77.91-1-2077", "replaced", "СП РК 77.91-1-2078", "Приказ № 5", setAt),
+            // The source's key is made by its version of the rules: ignored, the key is made here.
+            Entry("CП РК 77.91-1-2077", "replaced", "СП РК 77.91-1-2078", "Приказ № 5", setAt, key: "сп-рк-77-91-1-2077-по-другим-правилам"),
             Entry("СП РК 77.93-1-2077", "replaced", "СП РК 1-2000", null, setAt),
-            Entry("СП РК 77.93-1-2077", "withdrawn", null, "Позже", setAt.AddDays(1)));
+            // An offset, as another source may send it.
+            Entry("СП РК 77.93-1-2077", "withdrawn", null, "Позже", setAt.AddDays(1).ToOffset(TimeSpan.FromHours(5))));
 
         await this.SyncAsync(library);
 
@@ -82,6 +86,7 @@ public sealed class ValiditySyncTests(KodexDatabase database)
         var later = await CardAsync(library, twiceId);
         Assert.Equal("withdrawn", (string)later["validity"]!);
         Assert.Equal("Позже", (string)later["validityNote"]!);
+        Assert.Equal(setAt.AddDays(1), (DateTimeOffset)later["validitySetAt"]!);
         Assert.False((bool)(await CardAsync(library, newId))["validitySynced"]!);
 
         // Everywhere the validity goes, the flag goes with it.
@@ -139,14 +144,19 @@ public sealed class ValiditySyncTests(KodexDatabase database)
     {
         await using var library = await this.StartAsync();
         var sha = library.Folder.Add(LibraryFolder.Sp, 10, 91, "СП РК 77.91-1-2077", "Ошибка источника", "a.docx", LibraryFolder.Docx([$"А {Guid.NewGuid()}"]));
+        var unnamed = library.Folder.Add(LibraryFolder.Sp, 10, 92, "СП РК 77.92-1-2077", "Без обозначения потом", "b.docx", LibraryFolder.Docx([$"Б {Guid.NewGuid()}"]));
         library.Folder.Seal();
         await library.ScanAsync();
-        var id = await library.IdOf(sha);
-        this.source.Answer = () => Json(Entry("СП РК 77.91-1-2077", "replaced", "СП РК 1-2000", "Ошибочно", DateTimeOffset.UtcNow));
+        var (id, unnamedId) = (await library.IdOf(sha), await library.IdOf(unnamed));
+        var stillListed = Entry("СП РК 77.92-1-2077", "withdrawn", null, null, DateTimeOffset.UtcNow);
+        this.source.Answer = () => Json(Entry("СП РК 77.91-1-2077", "replaced", "СП РК 1-2000", "Ошибочно", DateTimeOffset.UtcNow), stillListed);
         await this.SyncAsync(library);
         Assert.Equal("replaced", (string)(await CardAsync(library, id))["validity"]!);
+        Assert.Equal("withdrawn", (string)(await CardAsync(library, unnamedId))["validity"]!);
 
-        this.source.Answer = () => Json();
+        // The first is gone from the source; the second is still there, but its designation was taken away here.
+        this.source.Answer = () => Json(stillListed);
+        await library.ExecuteAsync($"update kodex.documents set designation = null, designation_key = null where sha256 = '{unnamed}'");
         await this.SyncAsync(library);
 
         var card = await CardAsync(library, id);
@@ -154,6 +164,9 @@ public sealed class ValiditySyncTests(KodexDatabase database)
         Assert.False((bool)card["validitySynced"]!);
         Assert.Null(card["replacedBy"]);
         Assert.Null(card["validityNote"]);
+        var lost = await CardAsync(library, unnamedId);
+        Assert.Equal("in-force", (string)lost["validity"]!);
+        Assert.False((bool)lost["validitySynced"]!);
         Assert.Equal(0, (int)(await StateAsync(library))["validitySync"]!["applied"]!);
     }
 
@@ -174,8 +187,13 @@ public sealed class ValiditySyncTests(KodexDatabase database)
             (() => new HttpResponseMessage(HttpStatusCode.InternalServerError), "source-unreachable"),
             (() => Text("<html>not json</html>"), "source-invalid"),
             (() => Text("{}"), "source-invalid"),
-            (() => Text("""{ "documents": [ { "designationKey": "сп-рк-77.91-1-2077", "validity": "lost", "setAt": "2026-12-01T00:00:00Z" } ] }"""), "source-invalid"),
-            (() => Text("""{ "documents": [ { "designationKey": "сп-рк-77.91-1-2077", "validity": "replaced", "setAt": "2026-12-01T00:00:00Z" } ] }"""), "source-invalid"),
+            (() => Text("""{ "documents": [ null ] }"""), "source-invalid"),
+            (() => Text("""{ "documents": [ { "designation": "СП РК 77.91-1-2077", "validity": "lost", "setAt": "2026-12-01T00:00:00Z" } ] }"""), "source-invalid"),
+            (() => Text("""{ "documents": [ { "designation": "СП РК 77.91-1-2077", "validity": "replaced", "setAt": "2026-12-01T00:00:00Z" } ] }"""), "source-invalid"),
+            // Only the source's key, no designation: nothing to make a key from here.
+            (() => Text("""{ "documents": [ { "designationKey": "сп-рк-77.91-1-2077", "validity": "withdrawn", "setAt": "2026-12-01T00:00:00Z" } ] }"""), "source-invalid"),
+            // Headers, then silence: the deadline covers the body too.
+            (() => new HttpResponseMessage { Content = new StreamContent(new Silent()) }, "source-unreachable"),
             (() => Text("""{ "documents": [ """ + string.Join(",", Enumerable.Repeat("""{ "designation": "x" }""", 400_000)) + "] }"), "source-too-large"),
         };
         foreach (var (answer, error) in broken)
@@ -188,6 +206,40 @@ public sealed class ValiditySyncTests(KodexDatabase database)
             Assert.True((bool)card["validitySynced"]!);
             Assert.Equal(error, (string?)(await StateAsync(library))["validitySync"]!["error"]);
         }
+    }
+
+    [Fact]
+    public async Task Statuses_are_not_given_unless_the_instance_publishes_them()
+    {
+        await using var library = await LibraryApp.StartAsync(database, anonymousRead: true);
+        var sha = library.Folder.Add(LibraryFolder.Sp, 10, 91, "СП РК 77.91-1-2077", "Отменён", "a.docx", LibraryFolder.Docx([$"А {Guid.NewGuid()}"]));
+        library.Folder.Seal();
+        await library.ScanAsync();
+        await library.ExecuteAsync($"update kodex.documents set validity = 'withdrawn' where sha256 = '{sha}'");
+
+        using var response = await library.GetAsync("/api/validity");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("\"not-found\"", await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Mark_saved_after_a_sync_wrote_the_row_is_wholly_the_administrators()
+    {
+        var sync = new SyncMeanwhile(database);
+        await using var library = await LibraryApp.StartAsync(database, anonymousRead: true, services => services.ConfigureDbContext<KodexDbContext>(o => o.AddInterceptors(sync)));
+        var sha = library.Folder.Add(LibraryFolder.Sp, 10, 91, "СП РК 77.91-1-2077", "Одна", "a.docx", LibraryFolder.Docx([$"А {Guid.NewGuid()}"]));
+        library.Folder.Seal();
+        await library.ScanAsync();
+        var (_, adminKey) = await library.App.AddPersonAsync("Администратор", admin: true);
+        using var admin = library.App.Client(adminKey);
+
+        // Between the mark reading the row and saving it, the sync writes its status.
+        sync.Sql = $"update kodex.documents set validity = 'withdrawn', validity_note = 'Приказ VITRUVIUS', validity_set_at = now(), validity_synced = true where sha256 = '{sha}'";
+        await PutAsync(admin, await library.IdOf(sha), new { validity = "replaced", replacedBy = "СП РК 1-2000" });
+
+        Assert.Null(sync.Sql);
+        Assert.Equal("replaced - false", await database.QueryAsync<string>($"select validity || ' ' || coalesce(validity_note, '-') || ' ' || validity_synced from kodex.documents where sha256 = '{sha}'"));
     }
 
     [Fact]
@@ -204,7 +256,7 @@ public sealed class ValiditySyncTests(KodexDatabase database)
     [Fact]
     public async Task One_instance_takes_the_statuses_another_gives()
     {
-        await using var giver = await LibraryApp.StartAsync(database, anonymousRead: false);
+        await using var giver = await LibraryApp.StartAsync(database, anonymousRead: false, settings: Publish());
         var given = giver.Folder.Add(LibraryFolder.Sp, 10, 91, "СП РК 77.91-1-2077", "Там", "a.docx", LibraryFolder.Docx([$"А {Guid.NewGuid()}"]));
         giver.Folder.Seal();
         await giver.ScanAsync();
@@ -252,10 +304,13 @@ public sealed class ValiditySyncTests(KodexDatabase database)
             anonymousRead: true,
             services =>
             {
-                services.AddHttpClient(ValiditySync.HttpClient).ConfigurePrimaryHttpMessageHandler(() => this.source);
+                // A short deadline, for the source that goes silent.
+                services.AddHttpClient(ValiditySync.HttpClient, client => client.Timeout = TimeSpan.FromSeconds(1)).ConfigurePrimaryHttpMessageHandler(() => this.source);
                 WithoutTimer(services);
             },
-            new() { ["Kodex:ValiditySource"] = SourceUrl });
+            new(Publish()) { ["Kodex:ValiditySource"] = SourceUrl });
+
+    private static Dictionary<string, string?> Publish() => new() { ["Kodex:ValidityPublish"] = "true" };
 
     // The test syncs when it means to: a sync at start would race it.
     private static void WithoutTimer(IServiceCollection services) =>
@@ -263,8 +318,8 @@ public sealed class ValiditySyncTests(KodexDatabase database)
 
     private Task SyncAsync(LibraryApp library) => ValiditySync.RunAsync(library.App.Services, Ct);
 
-    private static object Entry(string designation, string validity, string? replacedBy, string? note, DateTimeOffset setAt) =>
-        new { designation, designationKey = Designations.Key(designation), validity, replacedBy, note, setAt };
+    private static object Entry(string designation, string validity, string? replacedBy, string? note, DateTimeOffset setAt, string? key = null) =>
+        new { designation, designationKey = key ?? Designations.Key(designation), validity, replacedBy, note, setAt };
 
     private static HttpResponseMessage Json(params object[] documents) => new() { Content = JsonContent.Create(new { documents }) };
 
@@ -289,6 +344,54 @@ public sealed class ValiditySyncTests(KodexDatabase database)
         var text = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode} {text}");
         return JsonNode.Parse(text)!;
+    }
+
+    /// <summary>A body that never comes: the connection went silent after the headers.</summary>
+    private sealed class Silent : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>Runs <see cref="Sql"/> once, on its own connection, just before a document is saved: a sync committing in between.</summary>
+    private sealed class SyncMeanwhile(KodexDatabase database) : SaveChangesInterceptor
+    {
+        public string? Sql { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (this.Sql is { } sql && eventData.Context!.ChangeTracker.Entries<Document>().Any(e => e.State == EntityState.Modified))
+            {
+                this.Sql = null;
+                await database.QueryAsync<int>(sql + "; select 0");
+            }
+            return result;
+        }
     }
 
     /// <summary>Kodex VITRUVIUS, as far as the sync sees it: one answer to whatever is asked.</summary>

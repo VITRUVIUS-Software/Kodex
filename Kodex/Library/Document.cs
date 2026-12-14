@@ -17,6 +17,10 @@ public sealed class Document
     public const int ReplacedByLength = 200;
     public const int ValidityNoteLength = 500;
 
+    /// <summary>The columns of validity: a scan never writes them, a mark here always writes them all.</summary>
+    internal static readonly string[] ValidityProperties =
+        [nameof(Validity), nameof(ReplacedBy), nameof(ValidityNote), nameof(ValiditySetBy), nameof(ValiditySetAt), nameof(ValiditySynced)];
+
     // Ocr: whether a scan was recognized; null until tried, and again whenever the file is read anew.
     public const string OcrDone = "done";
     public const string OcrFailed = "failed";

@@ -39,6 +39,8 @@ services:
       # Another Kodex to take validity statuses from, without /api; empty = no sync, Kodex asks nobody.
       # При выкатке — адрес Kodex VITRUVIUS.
       Kodex__ValiditySource: ${KODEX_VALIDITY_SOURCE:-}
+      # Gives this instance's statuses at /api/validity, without sign-in: true только у Kodex VITRUVIUS.
+      Kodex__ValidityPublish: ${KODEX_VALIDITY_PUBLISH:-false}
     ports:
       - "${KODEX_PORT:-8080}:8080"
     # The organization's documents, read-only: Kodex never changes them.

@@ -167,9 +167,9 @@ Errors: `404 not-found`; `404 file-missing` when the file is gone or locked sinc
 
 Errors: `404 not-found`; `404 page-not-found` (page outside 1…`pageCount`, or a scan).
 
-### `GET /api/validity` — anonymous, also while anonymous reading is off
+### `GET /api/validity` — anonymous, also while anonymous reading is off; only with `Kodex__ValidityPublish`
 
-The statuses this instance gives to others: Kodex VITRUVIUS to the instances of organizations (`Kodex__ValiditySource`).
+The statuses this instance gives to others: Kodex VITRUVIUS to the instances of organizations (`Kodex__ValiditySource`). An instance without `Kodex__ValidityPublish=true` (the default) answers `404 not-found`: an organization's marks and notes are not given away.
 
 ```json
 { "documents": [ { "designation": "ГОСТ 10060-2012", "designationKey": "гост-10060-2012", "validity": "replaced", "replacedBy": "ГОСТ 10060-2022", "note": "Приказ № 12", "setAt": "…" } ] }
@@ -178,7 +178,7 @@ The statuses this instance gives to others: Kodex VITRUVIUS to the instances of 
 - Only `replaced` and `withdrawn` marked by an administrator here (`validitySynced: false`), of documents with a designation still in the library. Statuses taken from a source are not given on, so instances pointed at each other cannot keep a corrected status alive.
 - Designations and statuses only: no titles, texts, paths or file names.
 
-**The sync** (an instance with `Kodex__ValiditySource`): at start and then every 24 hours it asks `<source>/api/validity` (30 s timeout, at most 5 MB) and, in one transaction, sets the documents whose `designationKey` matches exactly (the year included) and that no administrator here marked: `validity`, `replacedBy`, `validityNote`, `validitySetAt` from the source, `validitySynced: true`. Of several entries with one key the latest `setAt` wins. A document set by the sync whose key is gone from the source is `in-force` again (the source corrected a mistake). A document without a designation is never matched. A source that fails, answers with anything but this object, or with an entry that is not a valid status changes nothing: the error is in `GET /api/admin/state` and in the log.
+**The sync** (an instance with `Kodex__ValiditySource`): at start and then every 24 hours it asks `<source>/api/validity` (30 s for the whole answer, body included; at most 5 MB) and, in one transaction, sets the documents whose designation key matches exactly (the year included). The key is made here from `designation`, by this instance's rules; the source's `designationKey` is not used. Only documents no administrator here marked are set: `validity`, `replacedBy`, `validityNote`, `validitySetAt` from the source, `validitySynced: true`. Of several entries with one key the latest `setAt` wins. A document set by the sync whose key is gone from the source, or that has lost its designation here, is `in-force` again (the source corrected a mistake). A document without a designation is never set. `setAt` may carry any offset; it is kept in UTC. A source that fails, answers with anything but this object, or with an entry that is not a valid status (`null`, no `designation`, an unknown `validity`, `replaced` without `replacedBy`, too long) changes nothing: the error is in `GET /api/admin/state` and in the log.
 
 ## People
 
@@ -407,6 +407,7 @@ Environment variables of the image (everything else is in the settings above):
 | `Kodex__Identity__Audience` | `kodex` | the audience VITRUVIUS tokens must have |
 | `Kodex__Identity__ServerClientId`, `Kodex__Identity__ServerSecret` | empty | a server client with the scope `identity.organizations`: organizations come from VITRUVIUS; empty = the whole instance is one organization |
 | `Kodex__Identity__ClientId` | empty | this instance's client at the sign-in server; empty = no VITRUVIUS sign-in in the browser |
+| `Kodex__ValidityPublish` | `false` | `true` only at Kodex VITRUVIUS: gives its statuses at `GET /api/validity`; otherwise that is `404` |
 | `Kodex__ValiditySource` | empty | another Kodex (Kodex VITRUVIUS) to take validity from, its base address without `/api`; empty = no sync (see `GET /api/validity`) |
 | `Kodex__PublicUrl` | empty | the address people open Kodex at; empty = taken from the request (wrong behind an HTTPS proxy) |
 

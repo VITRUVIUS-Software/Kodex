@@ -83,19 +83,23 @@ public sealed class ValiditySync(IServiceProvider services, IConfiguration confi
     }
 
     // The latest status of each designation key; anything off makes the whole answer refused, so a half-read list never resets statuses.
+    // The key is made here from the designation: the source's own key comes from its version of Designations.Key, which may differ.
     private static async Task<Dictionary<string, Entry>> AskAsync(HttpClient client, string source, CancellationToken cancellationToken)
     {
-        using var response = await client.GetAsync(source.TrimEnd('/') + "/api/validity", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        // The client's timeout ends with the headers; this one covers the body too, or a connection gone silent would hold the sync forever.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(client.Timeout);
+        using var response = await client.GetAsync(source.TrimEnd('/') + "/api/validity", HttpCompletionOption.ResponseHeadersRead, deadline.Token);
         response.EnsureSuccessStatusCode();
-        await using var body = new LimitedStream(await response.Content.ReadAsStreamAsync(cancellationToken), MaxBytes);
-        var answer = await JsonSerializer.DeserializeAsync<Answer>(body, JsonSerializerOptions.Web, cancellationToken);
+        await using var body = new LimitedStream(await response.Content.ReadAsStreamAsync(deadline.Token), MaxBytes);
+        var answer = await JsonSerializer.DeserializeAsync<Answer>(body, JsonSerializerOptions.Web, deadline.Token);
         if (answer?.Documents is not { } documents)
         {
             throw new JsonException("No documents.");
         }
         foreach (var e in documents)
         {
-            if (string.IsNullOrEmpty(e.DesignationKey) || e.SetAt is null
+            if (e is null || string.IsNullOrWhiteSpace(e.Designation) || Designations.Key(e.Designation).Length == 0 || e.SetAt is null
                 || e.Validity is not (Document.Replaced or Document.Withdrawn)
                 || (e.Validity == Document.Replaced) != !string.IsNullOrWhiteSpace(e.ReplacedBy)
                 || e.ReplacedBy?.Length > Document.ReplacedByLength || e.Note?.Length > Document.ValidityNoteLength)
@@ -103,23 +107,26 @@ public sealed class ValiditySync(IServiceProvider services, IConfiguration confi
                 throw new JsonException($"Not a status: {e}.");
             }
         }
-        return documents.GroupBy(e => e.DesignationKey!).ToDictionary(g => g.Key, g => g.MaxBy(e => e.SetAt)!);
+        // PostgreSQL takes only UTC; another source may send an offset.
+        return documents.Select(e => e with { SetAt = e.SetAt!.Value.ToUniversalTime() })
+            .GroupBy(e => Designations.Key(e.Designation!)).ToDictionary(g => g.Key, g => g.MaxBy(e => e.SetAt)!);
     }
 
     // Only the validity columns are written, and only while nobody here has marked the document: a scan writing the row,
-    // or an administrator marking it meanwhile, is not undone (the condition is checked again on the row being updated).
+    // or an administrator marking it meanwhile, is not undone (the condition is checked again on the row being updated;
+    // a mark saved after this writes every validity column, see NormsEndpoints).
     private static async Task ApplyAsync(KodexDbContext database, Dictionary<string, Entry> source, CancellationToken cancellationToken)
     {
         var keys = source.Keys.ToArray();
         var documents = await database.Set<Document>().AsNoTracking()
-            .Where(d => d.DesignationKey != null && d.ValiditySetBy == null && (d.ValiditySynced || keys.Contains(d.DesignationKey)))
+            .Where(d => d.ValiditySetBy == null && (d.ValiditySynced || (d.DesignationKey != null && keys.Contains(d.DesignationKey))))
             .Select(d => new { d.Id, d.DesignationKey, d.Validity, d.ReplacedBy, d.ValidityNote, d.ValiditySetAt, d.ValiditySynced })
             .ToListAsync(cancellationToken);
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         foreach (var d in documents)
         {
-            // Gone from the source: it corrected a mistake, the document is in force again.
-            var (validity, replacedBy, note, setAt, synced) = source.TryGetValue(d.DesignationKey!, out var e)
+            // Gone from the source (it corrected a mistake), or the document lost its designation: in force again.
+            var (validity, replacedBy, note, setAt, synced) = d.DesignationKey is not null && source.TryGetValue(d.DesignationKey, out var e)
                 ? (e.Validity!, e.Validity == Document.Replaced ? e.ReplacedBy : null, e.Note, e.SetAt, true)
                 : (Document.InForce, (string?)null, (string?)null, (DateTimeOffset?)null, false);
             if ((d.Validity, d.ReplacedBy, d.ValidityNote, d.ValiditySetAt, d.ValiditySynced) == (validity, replacedBy, note, setAt, synced))
