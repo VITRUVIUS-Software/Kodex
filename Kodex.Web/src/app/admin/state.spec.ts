@@ -32,9 +32,9 @@ const running = (): AdminState => ({
 });
 
 const sample: Problem[] = [
-  { path: 'СТ РК 1413-2005.pdf', entry: null, status: 'scan', reason: 'no text layer', indexedAt: at(0, 9, 41) },
-  { path: 'СНиП РК 5.01-01-2002.rar', entry: null, status: 'unsupported', reason: 'RAR archives are not unpacked', indexedAt: at(0, 9, 41) },
-  { path: 'Сборники/сборник-2.zip', entry: 'a/b.pdf', status: 'scan', reason: 'something odd', indexedAt: at(-1, 18, 11) },
+  { id: 'd1', path: 'СТ РК 1413-2005.pdf', entry: null, status: 'scan', reason: 'no text layer', indexedAt: at(0, 9, 41) },
+  { id: 'd2', path: 'СНиП РК 5.01-01-2002.rar', entry: null, status: 'unsupported', reason: 'RAR archives are not unpacked', indexedAt: at(0, 9, 41) },
+  { id: 'd3', path: 'Сборники/сборник-2.zip', entry: 'a/b.pdf', status: 'scan', reason: 'something odd', indexedAt: at(-1, 18, 11) },
 ];
 
 describe('State page', () => {
@@ -239,11 +239,16 @@ describe('State page', () => {
       expect(page.querySelector('tbody .mono')).toBeTruthy();
     });
 
+    it('links each file to its document card', async () => {
+      await open();
+      expect([...page.querySelectorAll('tbody a')].map((a) => a.getAttribute('href'))).toEqual(['/documents/d1', '/documents/d2', '/documents/d3']);
+    });
+
     it('says why a scan was not recognized', async () => {
       problems = [
-        { path: 'a.pdf', entry: null, status: 'scan', reason: 'ocr: no text', indexedAt: at(0, 9, 41) },
-        { path: 'b.pdf', entry: null, status: 'scan', reason: 'ocr: timed out', indexedAt: at(0, 9, 41) },
-        { path: 'c.pdf', entry: null, status: 'scan', reason: 'ocr: Syntax Error: Couldn\'t read xref table', indexedAt: at(0, 9, 41) },
+        { id: 'a', path: 'a.pdf', entry: null, status: 'scan', reason: 'ocr: no text', indexedAt: at(0, 9, 41) },
+        { id: 'b', path: 'b.pdf', entry: null, status: 'scan', reason: 'ocr: timed out', indexedAt: at(0, 9, 41) },
+        { id: 'c', path: 'c.pdf', entry: null, status: 'scan', reason: 'ocr: Syntax Error: Couldn\'t read xref table', indexedAt: at(0, 9, 41) },
       ];
       await open();
       expect(rows()).toEqual([

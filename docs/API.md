@@ -345,10 +345,10 @@ Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pa
 
 ### `GET /api/admin/problems?status=` — admin
 
-Documents that are `scan` or `unsupported`, last read first. `status=scan` or `status=unsupported` narrows it; any other value is ignored.
+Documents that are `scan` or `unsupported`, last read first. `id` opens the card (`GET /api/norms/documents/{id}`). `status=scan` or `status=unsupported` narrows it; any other value is ignored.
 
 ```json
-[ { "path": "СН РК 1.03-00-2022.pdf", "entry": null, "status": "scan", "reason": "no text layer", "indexedAt": "…" } ]
+[ { "id": "…", "path": "СН РК 1.03-00-2022.pdf", "entry": null, "status": "scan", "reason": "no text layer", "indexedAt": "…" } ]
 ```
 
 ### `GET /api/admin/problems.csv?status=` — admin
