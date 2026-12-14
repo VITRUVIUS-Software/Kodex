@@ -150,7 +150,7 @@ public sealed class LibraryScanner
         }
         if (!this.CanRecognize())
         {
-            this.logger.LogWarning("{Count} scans are not recognized: pdftoppm and tesseract with the rus and kaz languages are not on PATH", scans.Count);
+            this.logger.LogWarning("{Count} scans are not recognized: pdftoppm and tesseract with the rus, kaz and osd data are not on PATH", scans.Count);
             return (0, 0, true);
         }
         var (recognized, unrecognized) = (0, 0);

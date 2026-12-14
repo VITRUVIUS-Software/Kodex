@@ -71,7 +71,7 @@ public sealed class OcrTests
     [Fact]
     public async Task Ocr_reads_a_real_scan()
     {
-        Assert.SkipUnless(Ocr.Available(), "pdftoppm and tesseract with rus and kaz are not on PATH");
+        Assert.SkipUnless(Ocr.Available(), "pdftoppm and tesseract with rus, kaz and osd are not on PATH");
         var pages = new List<(int, int)>();
 
         var extraction = await Ocr.PagesAsync(Path.Combine(AppContext.BaseDirectory, "scan.pdf"), (n, total) => pages.Add((n, total)), Ct);

@@ -16,7 +16,7 @@ public static class Ocr
 
     private static readonly TimeSpan PageTimeout = TimeSpan.FromMinutes(2);
 
-    /// <summary>pdftoppm and tesseract are on PATH, and Tesseract has the Russian and Kazakh languages.</summary>
+    /// <summary>pdftoppm and tesseract are on PATH, and Tesseract has the Russian and Kazakh languages and orientation detection (osd).</summary>
     public static bool Available()
     {
         if (TextExtraction.OnPath("pdftoppm") is null || TextExtraction.OnPath("tesseract") is not { } tesseract)
@@ -29,7 +29,7 @@ public static class Ocr
             var (_, output, error) = RunAsync(tesseract, ["--list-langs"], timeout.Token).GetAwaiter().GetResult();
             // Older versions print the list to stderr.
             var languages = (output + "\n" + error).Split('\n', StringSplitOptions.TrimEntries);
-            return languages.Contains("rus") && languages.Contains("kaz");
+            return languages.Contains("rus") && languages.Contains("kaz") && languages.Contains("osd");
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -69,7 +69,9 @@ public static class Ocr
                     {
                         return Refused(error, "pdftoppm");
                     }
-                    (code, var text, error) = await RunAsync(tesseract, [picture + ".png", "stdout", "-l", "rus+kaz"], timeout.Token);
+                    // --psm 1: layout with orientation detection (the "osd" data comes with tesseract-ocr), so a page scanned sideways
+                    // or upside down is turned before it is read. Tesseract turns it only when sure; otherwise it reads the page as it is.
+                    (code, var text, error) = await RunAsync(tesseract, [picture + ".png", "stdout", "-l", "rus+kaz", "--psm", "1"], timeout.Token);
                     if (code != 0)
                     {
                         return Refused(error, "tesseract");
