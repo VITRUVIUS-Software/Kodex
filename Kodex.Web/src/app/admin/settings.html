@@ -38,6 +38,13 @@
       </div>
     </div>
     <div class="row">
+      <div class="what"><b>Разрешить отправлять фрагменты документов облачным моделям ИИ</b><p>Kaska Studio передаёт облачной модели страницы, которые читает агент. Включайте, если лицензии документов это позволяют. Документы целиком не передаются никогда. На моделях, которые работают на компьютере инженера, текст доступен всегда.</p></div>
+      <label class="value toggle">
+        <input type="checkbox" role="switch" aria-label="Разрешить отправлять фрагменты документов облачным моделям ИИ" [checked]="cloudFragments()" (change)="set(cloudFragments, $any($event.target).checked)" />
+        <span class="knob"></span>{{ cloudFragments() ? 'Разрешено' : 'Запрещено' }}
+      </label>
+    </div>
+    <div class="row">
       <div class="what"><b>Обход папки</b><p>Как часто искать новые, изменённые и удалённые файлы</p></div>
       <div class="value">
         <label class="minutes">каждые

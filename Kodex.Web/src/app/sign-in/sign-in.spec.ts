@@ -12,7 +12,7 @@ import { SignIn } from './sign-in';
 class Stub {}
 
 const info = (over: Partial<Info> = {}): Info => ({
-  name: 'Нормы ТОО «Север-Проект»', version: '1.0.3+abc1234', documents: 2418, anonymousRead: false, sso: false, webSignIn: false, ...over,
+  name: 'Нормы ТОО «Север-Проект»', version: '1.0.3+abc1234', documents: 2418, anonymousRead: false, sso: false, webSignIn: false, cloudFragments: false, ...over,
 });
 
 describe('SignIn', () => {

@@ -11,7 +11,7 @@ import { Session, authInterceptor } from './session';
 @Component({ template: '<p>page</p>' })
 class Stub {}
 
-const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: true, sso: false, webSignIn: false };
+const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRead: true, sso: false, webSignIn: false, cloudFragments: false };
 
 describe('App shell', () => {
   let http: HttpTestingController;
