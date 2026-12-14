@@ -36,6 +36,8 @@ public sealed class LibraryScanner
     // One scan per instance (the scanner is scoped): the rows by identity, those the folder still has, and the counts.
     private readonly Dictionary<(string Path, string? Entry), Document> rows = [];
     private readonly HashSet<Document> seen = [];
+    // Rows counted as seen without being read (an archive that cannot be opened now, a folder not listed to the end): not recognized.
+    private readonly HashSet<Document> kept = [];
     private int indexed;
     private int unchanged;
     private int scans;
@@ -97,6 +99,7 @@ public sealed class LibraryScanner
                     // An archive that cannot be opened now keeps its entries as they were (and adds no row for itself);
                     // their old stamps make the next scan try it again.
                     this.seen.UnionWith(existing);
+                    this.kept.UnionWith(existing);
                 }
                 else
                 {
@@ -109,7 +112,9 @@ public sealed class LibraryScanner
         this.state.Current = null;
         // What a folder could not list is not known to be gone. A folder below it that was listed to the end still
         // tells what is gone from it: a row goes by the deepest folder of its path the scan reached.
-        this.seen.UnionWith(this.rows.Values.Where(d => !folders[Reached(d.Path, folders)]));
+        var unlisted = this.rows.Values.Where(d => !folders[Reached(d.Path, folders)]).ToList();
+        this.seen.UnionWith(unlisted);
+        this.kept.UnionWith(unlisted);
 
         var missing = 0;
         foreach (var document in this.rows.Values.Where(d => !this.seen.Contains(d) && d.Status != Document.Missing))
@@ -121,11 +126,111 @@ public sealed class LibraryScanner
             await this.WriteAsync(document, [], cancellationToken);
             missing++;
         }
+        var (recognized, unrecognized) = await this.RecognizeAllAsync(cancellationToken);
         return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, missing, null)
         {
+            Recognized = recognized,
+            Unrecognized = unrecognized,
             // A clean scan with unseen files must not look clean to the administrator.
             Unlisted = folders.Where(f => !f.Value).Select(f => f.Key).Order(StringComparer.Ordinal).Take(ScanSummary.MaxUnlisted).ToList(),
         };
+    }
+
+    // The second phase: the scans of this library nobody tried yet, one by one, after every text document is in the index.
+    // A failure is kept (Ocr = failed) until the file changes; a stop leaves the document untried, to start over next scan.
+    private async Task<(int Recognized, int Unrecognized)> RecognizeAllAsync(CancellationToken cancellationToken)
+    {
+        var scans = this.seen.Where(d => d.Status == Document.Scan && d.Ocr is null && !this.kept.Contains(d))
+            .OrderBy(d => d.Path, StringComparer.Ordinal).ThenBy(d => d.Entry, StringComparer.Ordinal).ToList();
+        if (scans.Count == 0)
+        {
+            return (0, 0);
+        }
+        if (!this.CanRecognize())
+        {
+            this.logger.LogWarning("{Count} scans are not recognized: pdftoppm and tesseract with the rus and kaz languages are not on PATH", scans.Count);
+            return (0, 0);
+        }
+        var (recognized, unrecognized) = (0, 0);
+        this.state.Recognizing = true;
+        try
+        {
+            foreach (var document in scans)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                this.state.Current = document.Entry is null ? document.Path : $"{document.Path}/{document.Entry}";
+                (this.state.Page, this.state.Pages) = (0, 0);
+                Extraction extraction;
+                try
+                {
+                    extraction = await this.RecognizeAsync(document, cancellationToken);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    // As in the first phase: the share dropped, and every scan left would fail the same way. They stay untried.
+                    if (!this.Reachable())
+                    {
+                        break;
+                    }
+                    extraction = Extraction.Refused(Extraction.Scan, $"ocr: {e.GetType().Name}: {e.Message}");
+                }
+                document.Status = extraction.Status;
+                document.Reason = extraction.Reason;
+                document.PageCount = extraction.Pages.Count;
+                document.Ocr = extraction.Status == Document.Indexed ? Document.OcrDone : Document.OcrFailed;
+                try
+                {
+                    await this.WriteAsync(document, extraction.Pages, cancellationToken);
+                }
+                catch (Exception e) when (RowRefused(e))
+                {
+                    // The database refuses the text (too much for one search vector): the scan stays a scan, and is not tried again.
+                    this.database.ChangeTracker.Clear();
+                    (document.Status, document.Reason, document.PageCount, document.Ocr) = (Document.Scan, "ocr: the text is too large for the search index", 0, Document.OcrFailed);
+                    await this.WriteAsync(document, [], cancellationToken);
+                }
+                if (document.Ocr == Document.OcrDone)
+                {
+                    recognized++;
+                }
+                else
+                {
+                    unrecognized++;
+                }
+            }
+        }
+        finally
+        {
+            (this.state.Recognizing, this.state.Current, this.state.Page, this.state.Pages) = (false, null, 0, 0);
+        }
+        return (recognized, unrecognized);
+    }
+
+    // A plain file is read where it is; an entry from a temporary copy, as the first phase reads it.
+    private async Task<Extraction> RecognizeAsync(Document document, CancellationToken cancellationToken)
+    {
+        void Page(int page, int pages) => (this.state.Page, this.state.Pages) = (page, pages);
+        var path = Path.Combine(this.library, document.Path);
+        if (document.Entry is null)
+        {
+            return await this.Recognize(path, Page, cancellationToken);
+        }
+        var extracted = Path.Combine(Path.GetTempPath(), $"kodex-{Id.New()}.pdf");
+        try
+        {
+            using (var archive = Archives.Open(path))
+            {
+                var entry = archive.GetEntry(document.Entry) ?? throw new InvalidDataException("the entry is no longer in the archive");
+                await using var output = File.Create(extracted);
+                await using var input = await entry.OpenAsync(cancellationToken);
+                await input.CopyToAsync(new LimitedStream(output, entry.Length), cancellationToken);
+            }
+            return await this.Recognize(extracted, Page, cancellationToken);
+        }
+        finally
+        {
+            File.Delete(extracted);
+        }
     }
 
     // The deepest folder of a library path ("a/b/c.pdf") that the scan reached; the root "." is always reached.
@@ -143,6 +248,12 @@ public sealed class LibraryScanner
 
     /// <summary>Called with each file before it is read; lets a test drop the share at a given file.</summary>
     internal Action<string>? Reading { get; set; }
+
+    /// <summary>Recognizes a scanned PDF; lets a test stand in for Tesseract.</summary>
+    internal Func<string, Action<int, int>?, CancellationToken, Task<Extraction>> Recognize { get; set; } = Ocr.PagesAsync;
+
+    /// <summary>Whether scans can be recognized here; lets a test say yes or no whatever is installed.</summary>
+    internal Func<bool> CanRecognize { get; set; } = Ocr.Available;
 
     /// <summary>Lists one folder; lets a test break a listing off midway, as Linux does at a name over 255 bytes.</summary>
     internal Func<DirectoryInfo, IEnumerable<FileSystemInfo>> Listing { get; set; } = folder => folder.EnumerateFileSystemInfos("*", ListingOptions);
@@ -415,6 +526,8 @@ public sealed class LibraryScanner
         document.Status = extraction.Status;
         document.Reason = extraction.Reason;
         document.PageCount = extraction.Pages.Count;
+        // The file was read anew, so it changed: a scan is recognized again.
+        document.Ocr = null;
     }
 
     private static readonly string[] ValidityProperties =

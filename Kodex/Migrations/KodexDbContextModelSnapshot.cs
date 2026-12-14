@@ -55,6 +55,10 @@ namespace Kodex.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("modified");
 
+                    b.Property<string>("Ocr")
+                        .HasColumnType("text")
+                        .HasColumnName("ocr");
+
                     b.Property<int>("PageCount")
                         .HasColumnType("integer")
                         .HasColumnName("page_count");
@@ -138,6 +142,8 @@ namespace Kodex.Migrations
 
                     b.ToTable("documents", "kodex", t =>
                         {
+                            t.HasCheckConstraint("ck_documents_ocr", "ocr in ('done', 'failed')");
+
                             t.HasCheckConstraint("ck_documents_replaced_by", "(validity = 'replaced') = (replaced_by is not null)");
 
                             t.HasCheckConstraint("ck_documents_status", "status in ('indexed', 'scan', 'unsupported', 'missing')");
