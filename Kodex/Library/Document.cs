@@ -17,6 +17,10 @@ public sealed class Document
     public const int ReplacedByLength = 200;
     public const int ValidityNoteLength = 500;
 
+    // Ocr: whether a scan was recognized; null until tried, and again whenever the file is read anew.
+    public const string OcrDone = "done";
+    public const string OcrFailed = "failed";
+
     public Id Id { get; init; }
 
     /// <summary>Relative to the library, with "/".</summary>
@@ -55,6 +59,9 @@ public sealed class Document
     public int PageCount { get; set; }
 
     public DateTimeOffset IndexedAt { get; set; }
+
+    /// <summary>Null: not tried; <see cref="OcrDone"/>: the text was recognized from pictures and may have errors; <see cref="OcrFailed"/>: tried, <see cref="Reason"/> says why it did not work.</summary>
+    public string? Ocr { get; set; }
 
     /// <summary><see cref="InForce"/>, <see cref="Replaced"/> or <see cref="Withdrawn"/>; not <see cref="Status"/>, which is about the text.</summary>
     public string Validity { get; set; } = InForce;

@@ -20,8 +20,10 @@ RUN dotnet publish Kodex/Kodex.csproj -c Release --no-restore -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # LibreOffice reads old .doc files (converted to .docx on the fly); DejaVu gives it Cyrillic glyphs.
+# pdftoppm (poppler-utils) and Tesseract with Russian and Kazakh recognize scans after each scan of the library.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libreoffice-writer-nogui fonts-dejavu \
+       poppler-utils tesseract-ocr tesseract-ocr-rus tesseract-ocr-kaz \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app .

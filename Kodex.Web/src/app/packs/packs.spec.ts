@@ -12,7 +12,7 @@ const me: Me = { id: 'p1', name: 'Асанов Серик', admin: false };
 const admin: Me = { ...me, admin: true };
 
 const d = (id: string, change: Partial<PackDocument> = {}): PackDocument => ({
-  id, designation: `СП ${id}`, title: `Название ${id}`, section: 'Строительные конструкции', status: 'indexed', validity: 'in-force', replacedBy: null, ...change,
+  id, designation: `СП ${id}`, title: `Название ${id}`, section: 'Строительные конструкции', status: 'indexed', validity: 'in-force', replacedBy: null, ocr: false, ...change,
 });
 
 const pack = (id: string, name: string, change: Partial<Pack> = {}): Pack => ({
@@ -35,7 +35,7 @@ describe('Packs page', () => {
     window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as never;
     Element.prototype.scrollIntoView ??= () => undefined;
     packs = [
-      pack('m1', 'ЖК Нурлы', { documents: [d('1'), d('2', { status: 'missing' }), d('3')] }),
+      pack('m1', 'ЖК Нурлы', { documents: [d('1'), d('2', { status: 'missing' }), d('3', { ocr: true })] }),
       pack('m2', 'Фундаменты'),
       pack('s1', 'Сейсмика', { mine: false, visibility: 'people', owner: { id: 'p2', name: 'Ержанов Т.' }, documents: [d('4')] }),
       pack('o1', 'Внутренние СТО', { mine: false, visibility: 'organization', owner: { id: 'p3', name: 'Ким А.' }, documents: [d('5'), d('6')] }),
@@ -270,6 +270,12 @@ describe('Packs page', () => {
       expect(rows()[1].querySelector('a')).toBeNull();
     });
 
+    it('tags a recognized document «распознан»', async () => {
+      await open('/packs/m1');
+      expect(rows()[2].querySelector('.ocr-tag')?.textContent).toBe('распознан');
+      expect(rows()[0].querySelector('.ocr-tag')).toBeNull();
+    });
+
     it('opens a document from its row', async () => {
       await open('/packs/m1');
       await click(rows()[2].querySelector('a') as HTMLElement);
@@ -460,7 +466,7 @@ describe('Packs page', () => {
       await settle();
     };
     const hit = (documentId: string, page: number, snippet: string): Hit => ({
-      documentId, designation: `ГОСТ ${documentId}`, title: `Документ ${documentId}`, section: 'Материалы', page, snippet, validity: 'in-force', replacedBy: null,
+      documentId, designation: `ГОСТ ${documentId}`, title: `Документ ${documentId}`, section: 'Материалы', page, snippet, validity: 'in-force', replacedBy: null, ocr: false,
     });
 
     it('searches 20 at most, one row per document, and adds the one chosen', async () => {

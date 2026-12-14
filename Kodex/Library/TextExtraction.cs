@@ -30,7 +30,7 @@ public static class TextExtraction
     public const string Unknown = "unknown";
 
     private const int PartLength = 3000;
-    private const int MinCharactersPerPage = 20;
+    internal const int MinCharactersPerPage = 20;
 
     /// <summary>The format by the first bytes; the extension decides only for text files, which have no signature.</summary>
     public static string Detect(string path)
@@ -142,7 +142,7 @@ public static class TextExtraction
         }
     }
 
-    private static string? OnPath(string program) =>
+    internal static string? OnPath(string program) =>
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .SelectMany(directory => new[] { Path.Combine(directory, program), Path.Combine(directory, program + ".exe") })
             .FirstOrDefault(File.Exists);
@@ -188,5 +188,5 @@ public static class TextExtraction
     }
 
     // PostgreSQL text cannot hold NUL.
-    private static string Clean(string text) => text.Replace("\0", "").Replace(' ', ' ').Trim();
+    internal static string Clean(string text) => text.Replace("\0", "").Replace(' ', ' ').Trim();
 }

@@ -59,6 +59,7 @@ public static class NormsEndpoints
                 replacedById = await ReplacementAsync(document, database, cancellationToken),
                 validityNote = document.ValidityNote,
                 validitySetAt = document.ValiditySetAt,
+                ocr = document.Ocr == Document.OcrDone,
             };
 
     /// <summary>The document in the library whose designation is the one typed in <see cref="Document.ReplacedBy"/>, if any; a readable one first.</summary>
@@ -150,7 +151,7 @@ public static class NormsEndpoints
 
     private static async Task<IResult> PageAsync(string id, int page, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
     {
-        var document = await Present(database, id).Select(d => new { d.Id, d.Designation, d.PageCount, d.Validity, d.ReplacedBy }).FirstOrDefaultAsync(cancellationToken);
+        var document = await Present(database, id).Select(d => new { d.Id, d.Designation, d.PageCount, d.Validity, d.ReplacedBy, Ocr = d.Ocr == Document.OcrDone }).FirstOrDefaultAsync(cancellationToken);
         if (document is null)
         {
             return NotFound();
@@ -164,10 +165,10 @@ public static class NormsEndpoints
         // Marks belong to people: an anonymous reader gets the page without the field.
         if (user.PersonId() is not { } viewer)
         {
-            return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, validity = document.Validity, replacedBy = document.ReplacedBy, text });
+            return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, validity = document.Validity, replacedBy = document.ReplacedBy, ocr = document.Ocr, text });
         }
         var marks = await MarksEndpoints.VisibleAsync(database, organizations, viewer, all => all.Where(m => m.DocumentId == document.Id && m.Page == page).OrderBy(m => m.CreatedAt), cancellationToken);
-        return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, validity = document.Validity, replacedBy = document.ReplacedBy, text, marks });
+        return Results.Json(new { documentId = document.Id, designation = document.Designation, page, pageCount = document.PageCount, validity = document.Validity, replacedBy = document.ReplacedBy, ocr = document.Ocr, text, marks });
     }
 
     private static string FileName(Document document) => Path.GetFileName(document.Entry ?? document.Path);

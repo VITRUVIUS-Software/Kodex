@@ -30,10 +30,13 @@ public static class AdminEndpoints
         var validity = await database.Set<Document>().Where(d => d.Status != Document.Missing && d.Validity != Document.InForce)
             .GroupBy(d => d.Validity).Select(g => new { Validity = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Validity, g => g.Count, cancellationToken);
+        var ocr = await database.Set<Document>().Where(d => d.Ocr != null && (d.Status == Document.Indexed || d.Status == Document.Scan))
+            .GroupBy(d => d.Ocr).Select(g => new { Ocr = g.Key!, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Ocr, g => g.Count, cancellationToken);
         return Results.Json(new
         {
-            scan = new { running = scan.Running, total = scan.Total, done = scan.Done, current = scan.Current, startedAt = scan.StartedAt, finishedAt = scan.FinishedAt, nextAt = scan.NextAt, last = scan.Last },
-            counts = new { indexed = Count(Document.Indexed), scan = Count(Document.Scan), unsupported = Count(Document.Unsupported), missing = Count(Document.Missing), replaced = validity.GetValueOrDefault(Document.Replaced), withdrawn = validity.GetValueOrDefault(Document.Withdrawn) },
+            scan = new { running = scan.Running, total = scan.Total, done = scan.Done, current = scan.Current, recognizing = scan.Recognizing, page = scan.Page, pages = scan.Pages, startedAt = scan.StartedAt, finishedAt = scan.FinishedAt, nextAt = scan.NextAt, last = scan.Last },
+            counts = new { indexed = Count(Document.Indexed), scan = Count(Document.Scan), unsupported = Count(Document.Unsupported), missing = Count(Document.Missing), replaced = validity.GetValueOrDefault(Document.Replaced), withdrawn = validity.GetValueOrDefault(Document.Withdrawn), recognized = ocr.GetValueOrDefault(Document.OcrDone), unrecognized = ocr.GetValueOrDefault(Document.OcrFailed) },
             pages = await database.Set<Page>().CountAsync(cancellationToken),
             databaseBytes = await database.Database.SqlQuery<long>($"select pg_database_size(current_database()) as \"Value\"").SingleAsync(cancellationToken),
             // Plain files only: an entry's Size is its archive's, which is counted once as the archive itself.

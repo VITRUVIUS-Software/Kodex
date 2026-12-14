@@ -83,6 +83,10 @@ mark.mine { background: #fdf3c4; }
   small { display: block; margin-top: 6px; color: var(--kdx-muted); }
 }
 
+// The text came from a scan: it may have errors, the original says what is right.
+.ocr { margin: 0 0 14px; padding: 10px 12px; border-left: 3px solid var(--kdx-soon); background: var(--kdx-ground); font-size: 14px; }
+.lossy button { padding: 0; border: 0; background: none; color: var(--kdx-accent); font: inherit; text-decoration: underline; cursor: pointer; }
+
 .validity-form {
   .choice { display: flex; gap: 18px; margin-bottom: 14px; label { display: flex; align-items: center; gap: 6px; } }
   .caps { display: block; margin-bottom: 4px; }

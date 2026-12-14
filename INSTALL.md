@@ -129,7 +129,9 @@ curl -X PUT -H "Authorization: Bearer kdx_ADMIN_KEY" -H "Content-Type: applicati
 
 The administrator sees two lists of problem files (also as an Excel file: `/api/admin/problems.csv`).
 
-**Scans** are PDFs with only pictures of pages and no text layer. Kodex cannot find a single word in them, so they do not show up in search. What to do: find an electronic version of the document with text, or recognise the scan (OCR) in a PDF program, and put the result under the same name.
+**Scans** are PDFs with only pictures of pages and no text layer. Kodex recognises them itself (Tesseract, Russian and Kazakh): once a pass has read every other file, it recognises the scans it has not tried yet, one by one. A recognised document is found and read like any other, but tagged "распознан" with the line "the text was recognised automatically and may have errors": check numbers and designations against the pages of the original. A scan in which no text was found (or a page took over 2 minutes) stays in the "Scans" list with the reason; Kodex does not try it again until the file changes. On any other error (the file could not be read, a program failed) the list shows the reason too, but the next pass tries again. What to do about it: find an electronic version of the document with text and put it under the same name.
+
+Recognition is slow: about 6 seconds a page (one processor core, so as not to take the whole server). So the first pass after scans appear takes longer: 500 pages of scans add about 50 minutes, for example, and "Scan now" waits meanwhile. The "State" page shows the progress: "Распознавание: <document>, страница n из m". Stopping Kodex interrupts recognition; the unfinished document starts over at the next pass.
 
 **Not read** are files Kodex could not open. The list gives the reason. Common cases:
 

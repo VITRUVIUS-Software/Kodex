@@ -11,15 +11,20 @@
     @if (s.scan.running) {
       <div class="line">
         <b><i class="dot"></i>Идёт обход папки</b>
-        <span class="mono">{{ number(s.scan.done) }} / {{ number(s.scan.total) }} файлов</span>
+        @if (!s.scan.recognizing) {
+          <span class="mono">{{ number(s.scan.done) }} / {{ number(s.scan.total) }} файлов</span>
+        }
         @if (s.scan.startedAt) {
           <span class="aside">начат {{ when(s.scan.startedAt) }}</span>
         }
       </div>
-      <div class="bar" role="progressbar" aria-label="Обход папки" [attr.aria-valuenow]="s.scan.done" aria-valuemin="0" [attr.aria-valuemax]="s.scan.total">
+      <div class="bar" role="progressbar" aria-label="Обход папки" aria-valuemin="0"
+        [attr.aria-valuenow]="s.scan.recognizing ? s.scan.page : s.scan.done" [attr.aria-valuemax]="s.scan.recognizing ? s.scan.pages : s.scan.total">
         <i [style.width.%]="percent()"></i>
       </div>
-      @if (s.scan.current) {
+      @if (s.scan.recognizing) {
+        <p class="now">Распознавание: <span class="mono current">/library/{{ s.scan.current }}</span>, страница {{ number(s.scan.page) }} из {{ number(s.scan.pages) }}</p>
+      } @else if (s.scan.current) {
         <p class="now">Сейчас: <span class="mono current">/library/{{ s.scan.current }}</span></p>
       }
     } @else {
@@ -57,6 +62,16 @@
       <span class="caps"><i class="sq soon"></i>Сканы</span>
       <b>{{ number(s.counts.scan) }}</b>
       <span>нет текстового слоя — в поиске не участвуют</span>
+    </div>
+    <div class="panel tile">
+      <span class="caps"><i class="sq ok"></i>Распознано</span>
+      <b>{{ number(s.counts.recognized) }}</b>
+      <span>{{ plural(s.counts.recognized, ['скан', 'скана', 'сканов']) }} в поиске с пометкой «распознан»</span>
+    </div>
+    <div class="panel tile">
+      <span class="caps"><i class="sq soon"></i>Не распознаётся</span>
+      <b>{{ number(s.counts.unrecognized) }}</b>
+      <span>текст не найден — причина в списке ниже</span>
     </div>
     <div class="panel tile">
       <span class="caps"><i class="sq overdue"></i>Не прочитаны</span>

@@ -6,6 +6,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- A one-page scan (a 150 dpi picture, no text layer) with a Russian and a Kazakh line, made with soffice and pdftoppm in the image. -->
+    <None Include="scan.pdf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Kodex\Kodex.csproj" />
   </ItemGroup>
 

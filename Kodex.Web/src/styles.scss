@@ -47,6 +47,13 @@ a {
   white-space: nowrap;
 }
 
+// «распознан» beside a title: the text came from a scan and may have errors.
+.ocr-tag {
+  @extend .validity;
+  border-color: var(--kdx-muted);
+  color: var(--kdx-muted);
+}
+
 // The small uppercase labels over blocks.
 .caps {
   color: var(--kdx-muted);

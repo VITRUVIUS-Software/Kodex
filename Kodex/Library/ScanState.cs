@@ -11,10 +11,15 @@ public sealed record ScanSummary(int Indexed, int Unchanged, int Scans, int Unsu
     /// <summary>Folders, relative to the library ("." is the root), whose listing broke off or could not be opened: files there may be unseen. Sorted, at most <see cref="MaxUnlisted"/>.</summary>
     public IReadOnlyList<string> Unlisted { get; init; } = [];
 
+    /// <summary>Scans whose text was recognized in this scan, and those tried without success.</summary>
+    public int Recognized { get; init; }
+
+    public int Unrecognized { get; init; }
+
     // The log line shows the folders, not the list's type name.
     private bool PrintMembers(StringBuilder builder)
     {
-        builder.Append(CultureInfo.InvariantCulture, $"Indexed = {this.Indexed}, Unchanged = {this.Unchanged}, Scans = {this.Scans}, Unsupported = {this.Unsupported}, Missing = {this.Missing}, Error = {this.Error}, Unlisted = [{string.Join(", ", this.Unlisted)}]");
+        builder.Append(CultureInfo.InvariantCulture, $"Indexed = {this.Indexed}, Unchanged = {this.Unchanged}, Scans = {this.Scans}, Unsupported = {this.Unsupported}, Missing = {this.Missing}, Recognized = {this.Recognized}, Unrecognized = {this.Unrecognized}, Error = {this.Error}, Unlisted = [{string.Join(", ", this.Unlisted)}]");
         return true;
     }
 }
@@ -40,6 +45,13 @@ public sealed class ScanState
     /// <summary>The file being read, relative to the library.</summary>
     public string? Current { get; set; }
 
+    /// <summary>True once the files are read and the scans are being recognized; <see cref="Current"/> is then the document, <see cref="Page"/> of <see cref="Pages"/> its page.</summary>
+    public bool Recognizing { get; set; }
+
+    public int Page { get; set; }
+
+    public int Pages { get; set; }
+
     public DateTimeOffset? StartedAt { get; private set; }
 
     public DateTimeOffset? FinishedAt { get; private set; }
@@ -63,6 +75,9 @@ public sealed class ScanState
             this.Total = 0;
             this.Done = 0;
             this.Current = null;
+            this.Recognizing = false;
+            this.Page = 0;
+            this.Pages = 0;
             return true;
         }
     }
@@ -75,6 +90,7 @@ public sealed class ScanState
             this.FinishedAt = this.time.GetUtcNow();
             this.Last = summary;
             this.Current = null;
+            this.Recognizing = false;
         }
     }
 }

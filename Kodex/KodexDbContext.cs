@@ -35,6 +35,7 @@ public sealed class KodexDbContext : DbContext, IDataProtectionKeyContext
                 t.HasCheckConstraint("ck_documents_status", "status in ('indexed', 'scan', 'unsupported', 'missing')");
                 t.HasCheckConstraint("ck_documents_validity", "validity in ('in-force', 'replaced', 'withdrawn')");
                 t.HasCheckConstraint("ck_documents_replaced_by", "(validity = 'replaced') = (replaced_by is not null)");
+                t.HasCheckConstraint("ck_documents_ocr", "ocr in ('done', 'failed')");
             });
             document.HasKey(d => d.Id);
             document.Property(d => d.Validity).HasDefaultValue(Document.InForce);

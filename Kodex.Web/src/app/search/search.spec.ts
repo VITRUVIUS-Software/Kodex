@@ -14,13 +14,13 @@ const info: Info = { name: 'Kodex', version: '1.0.0', documents: 3, anonymousRea
 const me: Me = { id: 'p1', name: 'Асанов Серик', admin: false };
 
 const hit = (documentId: string, page: number, snippet = `текст ${O}слой${C} <b>`): Hit => ({
-  documentId, designation: 'СП ' + documentId, title: 'Название ' + documentId, section: 'Бетоны', page, snippet, validity: 'in-force', replacedBy: null,
+  documentId, designation: 'СП ' + documentId, title: 'Название ' + documentId, section: 'Бетоны', page, snippet, validity: 'in-force', replacedBy: null, ocr: false,
 });
 
 const pack = (id: string, name: string, docs: string[]): Pack => ({
   id, name, visibility: 'organization', owner: null, mine: false, sharedWith: [],
   // An id with «!» in front is a document gone from the library.
-  documents: docs.map((d) => ({ id: d.replace('!', ''), designation: null, title: d, section: '', status: d.startsWith('!') ? ('missing' as const) : ('indexed' as const), validity: 'in-force' as const, replacedBy: null })),
+  documents: docs.map((d) => ({ id: d.replace('!', ''), designation: null, title: d, section: '', status: d.startsWith('!') ? ('missing' as const) : ('indexed' as const), validity: 'in-force' as const, replacedBy: null, ocr: false })),
 });
 
 const sections: Section[] = [{ section: 'Бетоны', count: 5 }, { section: 'Пожарная безопасность', count: 2 }];
@@ -153,6 +153,22 @@ describe('Search page', () => {
   it('counts the places and the documents', async () => {
     await open('/search?q=слой', { hits: [hit('a', 1), hit('a', 2), hit('b', 3)] });
     expect(page.querySelector('h1')?.textContent).toContain('3 места в 2 документах');
+  });
+
+  it('tags a recognized document «распознан» in the hits and in a section’s list', async () => {
+    await open('/search?q=слой', { hits: [{ ...hit('a', 1), ocr: true }, hit('b', 1)] });
+    const cards = page.querySelectorAll('article');
+    expect(cards[0].querySelector('.title .ocr-tag')?.textContent).toBe('распознан');
+    expect(cards[1].querySelector('.ocr-tag')).toBeNull();
+
+    await harness.navigateByUrl('/search?section=Бетоны', Search);
+    http.match((r) => r.url === '/api/norms/sections').forEach((r) => r.flush(sections));
+    http.expectOne((r) => r.url === '/api/norms/documents').flush([
+      { id: '1', designation: 'СП 1', title: 'Кладка', section: 'Бетоны', status: 'indexed', validity: 'in-force', replacedBy: null, ocr: true },
+      { id: '2', designation: 'СП 2', title: 'Бетоны', section: 'Бетоны', status: 'indexed', validity: 'in-force', replacedBy: null, ocr: false },
+    ]);
+    await settle();
+    expect([...page.querySelectorAll('.docs .name')].map((n) => n.textContent)).toEqual(['Кладкараспознан', 'Бетоны']);
   });
 
   it('shows a card per document with at most 2 hits and a link to the rest', async () => {

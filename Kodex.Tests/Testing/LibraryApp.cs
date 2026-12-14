@@ -38,10 +38,14 @@ public sealed class LibraryApp : IAsyncDisposable
         return new LibraryApp(database);
     }
 
-    public async Task<ScanSummary> ScanAsync()
+    /// <summary>Scans; scans are not recognized unless <paramref name="setup"/> gives the scanner a recognizer.</summary>
+    public async Task<ScanSummary> ScanAsync(Action<LibraryScanner>? setup = null)
     {
         await using var scope = this.app.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<LibraryScanner>().RunAsync(Ct);
+        var scanner = scope.ServiceProvider.GetRequiredService<LibraryScanner>();
+        scanner.CanRecognize = () => false;
+        setup?.Invoke(scanner);
+        return await scanner.RunAsync(Ct);
     }
 
     public async Task<string> IdOf(string sha) => (await this.database.QueryAsync<Guid>($"select id from kodex.documents where sha256 = '{sha}'")).ToString();

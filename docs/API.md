@@ -93,13 +93,13 @@ Answer: an array of hits, at most `limit`. First the documents whose designation
 ```json
 [
   { "documentId": "…", "designation": "ГОСТ 10060-2012", "title": "Бетоны. Методы определения морозостойкости", "section": "Бетоны", "page": 1,
-    "snippet": "Морозостойкость бетона определяют базовым методом…", "validity": "in-force", "replacedBy": null }
+    "snippet": "Морозостойкость бетона определяют базовым методом…", "validity": "in-force", "replacedBy": null, "ocr": false }
 ]
 ```
 
 - `designation` may be null (the file has none). `title` never repeats the designation (a file named only by its designation has it as the title).
 - `page` is 1 for a designation hit.
-- `validity`, `replacedBy`: as on the document; a replaced or withdrawn document is still found.
+- `validity`, `replacedBy`, `ocr`: as on the document; a replaced or withdrawn document is still found.
 - `snippet`: up to 300 characters of plain text. A hit is between U+E000 and U+E001; everything else is text as it is in the norm (it may contain `<` or `&`) and must never be fed to an HTML renderer.
 
 ### `GET /api/norms/sections?q=&pack=` — reader
@@ -117,7 +117,7 @@ A section is the first-level folder (or the catalogue's group, or a sidecar's `s
 The documents of a section, of a pack, or all of them, by designation, then by title; scans and unreadable files included. A pack that does not exist or the caller cannot see: `404 not-found`.
 
 ```json
-[ { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "Бетоны", "status": "indexed", "validity": "in-force", "replacedBy": null } ]
+[ { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "Бетоны", "status": "indexed", "validity": "in-force", "replacedBy": null, "ocr": false } ]
 ```
 
 ### `GET /api/norms/documents/{id}` — reader
@@ -125,7 +125,7 @@ The documents of a section, of a pack, or all of them, by designation, then by t
 ```json
 { "id": "…", "designation": "ГОСТ 10060-2012", "title": "…", "section": "…", "sourceUrl": null,
   "fileName": "ГОСТ 10060-2012 Бетоны.doc", "entry": null, "format": "doc", "status": "indexed", "reason": null, "pageCount": 1, "sha256": "…",
-  "validity": "replaced", "replacedBy": "ГОСТ 10060-2022", "replacedById": "…", "validityNote": "Приказ № 12", "validitySetAt": "…" }
+  "validity": "replaced", "replacedBy": "ГОСТ 10060-2022", "replacedById": "…", "validityNote": "Приказ № 12", "validitySetAt": "…", "ocr": false }
 ```
 
 - `sha256`: of the file. A file replaced in the library keeps its `id`: a client that keeps copies keys them by this.
@@ -136,6 +136,7 @@ The documents of a section, of a pack, or all of them, by designation, then by t
 - `validity`: whether the norm is in force, as an administrator said (`PUT …/validity`): `in-force` (also every document nobody marked), `replaced`, `withdrawn`. A scan never changes it.
 - `replacedBy`: the designation of the replacement as typed, for `replaced` only. `replacedById`: a document of the library with the same designation (spelling noise ignored), indexed ones first; null when there is none.
 - `validityNote`, `validitySetAt`: the administrator's note and when it was set; null for a document nobody marked.
+- `ocr`: true when the text was recognized from a scan (Tesseract, after the files are read): it may have errors, and a client should say so and send the reader to the original pages. A scan that could not be recognized stays `scan`, its `reason` starting with `ocr:`. With `ocr: no text` or `ocr: timed out` it is not tried again until the file changes (`counts.unrecognized`); any other `ocr:` reason (a program failed, the file could not be read) is tried again at the next scan.
 
 Errors: `404 not-found`.
 
@@ -158,10 +159,10 @@ Errors: `404 not-found`; `404 file-missing` when the file is gone or locked sinc
 ### `GET /api/norms/documents/{id}/pages/{page}` — reader
 
 ```json
-{ "documentId": "…", "designation": "…", "page": 1, "pageCount": 12, "validity": "in-force", "replacedBy": null, "text": "…", "marks": [ /* mark, see Marks */ ] }
+{ "documentId": "…", "designation": "…", "page": 1, "pageCount": 12, "validity": "in-force", "replacedBy": null, "ocr": false, "text": "…", "marks": [ /* mark, see Marks */ ] }
 ```
 
-`validity`, `replacedBy`: as on the document. `marks`: the marks on this page the caller can see, oldest first. Absent for an anonymous reader.
+`validity`, `replacedBy`, `ocr`: as on the document. `marks`: the marks on this page the caller can see, oldest first. Absent for an anonymous reader.
 
 Errors: `404 not-found`; `404 page-not-found` (page outside 1…`pageCount`, or a scan).
 
@@ -285,12 +286,12 @@ A pack is a named set of documents.
 ```json
 { "id": "…", "name": "Бетоны", "visibility": "organization", "owner": { "id": "…", "name": "Анна" }, "mine": true,
   "sharedWith": [ { "id": "…", "name": "…" } ],
-  "documents": [ { "id": "…", "designation": "…", "title": "…", "section": "…", "status": "indexed" } ] }
+  "documents": [ { "id": "…", "designation": "…", "title": "…", "section": "…", "status": "indexed", "validity": "in-force", "replacedBy": null, "ocr": false } ] }
 ```
 
 - `visibility`: as for marks, plus `everyone` — a pack of the administrators («для всех»): no `owner` (null), seen by every admitted person and, while anonymous reading is on, by anonymous readers.
 - `sharedWith` is filled for the owner only; empty for everyone else.
-- `documents` by designation (or title); a document gone from the library stays with `status: "missing"`.
+- `documents` by designation (or title); a document gone from the library stays with `status: "missing"`. `validity`, `replacedBy`, `ocr`: as on the document.
 - Changed by its owner; a pack `everyone` by any administrator. The people it is shared with only read it.
 - The packs of a person who is removed or not admitted are seen by nobody.
 
@@ -328,17 +329,18 @@ Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pa
 
 ```json
 {
-  "scan": { "running": false, "total": 4, "done": 4, "current": null, "startedAt": "…", "finishedAt": "…", "nextAt": "…",
-            "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "error": null, "unlisted": [] } },
-  "counts": { "indexed": 3, "scan": 1, "unsupported": 0, "missing": 0, "replaced": 1, "withdrawn": 0 },
+  "scan": { "running": false, "total": 4, "done": 4, "current": null, "recognizing": false, "page": 0, "pages": 0, "startedAt": "…", "finishedAt": "…", "nextAt": "…",
+            "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "recognized": 0, "unrecognized": 0, "error": null, "unlisted": [] } },
+  "counts": { "indexed": 3, "scan": 1, "unsupported": 0, "missing": 0, "replaced": 1, "withdrawn": 0, "recognized": 0, "unrecognized": 0 },
   "pages": 3, "databaseBytes": 8140467, "libraryBytes": 42962, "scanMinutes": 10
 }
 ```
 
 - `scan`: the running scan (`total`, `done`, `current` file) and the last one. `last` is null before the first scan. `last.error`: `library-unavailable` (the folder is missing, cannot be listed, or is empty while documents are indexed: nothing was changed; or it went away during the scan: what was read before stays, the rest is as it was), `scan-stopped` (the service stopped), `scan-failed` (see the log).
 - `scan.last.unlisted`: folders, relative to the library with `/` (`.` is the library itself), whose listing broke off or could not be opened in the last scan; sorted, at most 50, empty when none. Files there may be unseen: what was listed is scanned, and the documents of that folder that were not seen (its files, and those of its subfolders the scan did not reach) stay as they were, not missing. A subfolder listed to the end still marks its deleted files missing. The usual cause is a file name longer than 255 bytes (about 127 Cyrillic letters, extension included), which Linux cannot read; the fix is to shorten it. Also a folder the service may not read.
+- `scan.recognizing`: the files are read and the scans not tried yet are being recognized, one by one; `current` is then the scan (`path/entry` for a file inside a ZIP), `page` of `pages` its page. `last.recognized` and `last.unrecognized`: scans recognized, and found without text or timed out, in that scan. A library gone during recognition ends the scan with `library-unavailable`; the scans left stay as they were.
 - `scan.nextAt`: when the timer scans next (it waits `scanMinutes` after its own scan ends; a manual scan does not move it); null while the timer is off.
-- `counts`: documents by status; `replaced` and `withdrawn` count documents in the library by `validity`.
+- `counts`: documents by status; `replaced` and `withdrawn` count documents in the library by `validity`; `recognized`, indexed documents whose text was recognized from a scan; `unrecognized`, scans not tried again until their file changes (no text, or a page timed out; `scan` counts them too).
 - `libraryBytes`: the size of the files in the library (a ZIP counted once).
 
 ### `GET /api/admin/problems?status=` — admin
