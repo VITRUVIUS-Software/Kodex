@@ -24,6 +24,9 @@
           }
         </div>
       }
+      @if (d.ocr) {
+        <p class="ocr" role="note">{{ ocrNote }}</p>
+      }
       <div class="buttons">
         @if (session.signedIn()) {
           <button type="button" [attr.aria-pressed]="favorite()" (click)="toggleFavorite()">
@@ -126,7 +129,9 @@
         <div class="scroll" (scroll)="pick()">
           <div class="sheet">
             <div class="sheet-head mono"><span>{{ d.designation }}</span><span>{{ d.status === 'indexed' ? n() : '' }}</span></div>
-            @if (viewable()) {
+            @if (d.ocr) {
+              <p class="lossy">{{ ocrNote }} <button type="button" (click)="show('original')">Открыть страницы оригинала</button></p>
+            } @else if (viewable()) {
               <p class="lossy">Здесь только текст. Формулы, таблицы и рисунки смотрите в виде «Страницы».</p>
             }
             @if (d.status !== 'indexed') {

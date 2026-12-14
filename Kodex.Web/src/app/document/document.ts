@@ -75,6 +75,8 @@ export class DocumentPage {
   protected readonly QUOTE_MAX = QUOTE_MAX;
 
   private readonly view = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((p) => p.get('view'))));
+  /** Said on the card and over the text of a recognized scan. */
+  protected readonly ocrNote = 'Текст распознан автоматически и может содержать ошибки. Сверяйтесь с оригиналом.';
   protected readonly viewable = computed(() => this.doc()?.format === 'pdf');
   /** The pages of the file are on screen, not its stored text: formulas, tables and drawings are only there. */
   protected readonly original = computed(() => this.viewable() && (this.view() !== 'text' || this.doc()?.status !== 'indexed'));

@@ -25,6 +25,9 @@ const reasons: Record<string, string> = {
   'the file is damaged': 'Файл повреждён — скачайте его у источника заново',
   'soffice could not convert the file': 'LibreOffice не смог открыть файл',
   'the text is too large for the search index': 'Текст слишком большой для поиска',
+  'ocr: no text': 'Распознать не удалось: на страницах не найден текст',
+  'ocr: timed out': 'Распознавание страницы не уложилось в 2 минуты',
+  'ocr: the text is too large for the search index': 'Распознанный текст слишком большой для поиска',
 };
 
 type Tab = 'all' | 'scan' | 'unsupported';
@@ -56,7 +59,9 @@ export class StatePage {
   }));
   protected readonly percent = computed(() => {
     const s = this.state()?.scan;
-    return s && s.total ? Math.min(100, (s.done / s.total) * 100) : 0;
+    // While scans are recognized, the pages of the one being read.
+    const [done, total] = s?.recognizing ? [s.page, s.pages] : [s?.done ?? 0, s?.total ?? 0];
+    return total ? Math.min(100, (done / total) * 100) : 0;
   });
   protected readonly tabs: { id: Tab; label: string }[] = [
     { id: 'all', label: 'Все' },

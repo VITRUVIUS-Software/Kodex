@@ -26,10 +26,12 @@ export interface Hit {
   snippet: string;
   validity: Validity;
   replacedBy: string | null;
+  /** The text was recognized from a scan and may have errors. */
+  ocr: boolean;
 }
 export interface Section { section: string; count: number }
 /** A row of a section's list. */
-export interface ListedDocument { id: string; designation: string | null; title: string; section: string; status: 'indexed' | 'scan' | 'unsupported'; validity: Validity; replacedBy: string | null }
+export interface ListedDocument { id: string; designation: string | null; title: string; section: string; status: 'indexed' | 'scan' | 'unsupported'; validity: Validity; replacedBy: string | null; ocr: boolean }
 
 export interface NormDocument {
   id: string;
@@ -49,6 +51,8 @@ export interface NormDocument {
   replacedById: string | null;
   validityNote: string | null;
   validitySetAt: string | null;
+  /** The text was recognized from a scan and may have errors. */
+  ocr: boolean;
 }
 
 export interface Page {
@@ -79,7 +83,7 @@ export interface Mark {
 
 export interface Favorite { documentId: string; designation: string | null; title: string; status: DocumentStatus; addedAt: string }
 
-export interface PackDocument { id: string; designation: string | null; title: string; section: string; status: DocumentStatus; validity: Validity; replacedBy: string | null }
+export interface PackDocument { id: string; designation: string | null; title: string; section: string; status: DocumentStatus; validity: Validity; replacedBy: string | null; ocr: boolean }
 export interface Pack {
   id: string;
   name: string;
@@ -104,7 +108,7 @@ export interface AdminPerson {
   lastSeenAt: string | null;
 }
 
-export interface ScanResult { indexed: number; unchanged: number; scans: number; unsupported: number; missing: number; error: string | null;
+export interface ScanResult { indexed: number; unchanged: number; scans: number; unsupported: number; missing: number; recognized: number; unrecognized: number; error: string | null;
   /** Folders (relative to the library, `.` is the library itself) the scan could not list. */
   unlisted: string[] }
 export interface AdminState {
@@ -112,13 +116,18 @@ export interface AdminState {
     running: boolean;
     total: number;
     done: number;
+    /** The file, or while `recognizing` the scan, being read now. */
     current: string | null;
+    /** Files are read; scans are being recognized, `page` of `pages` of `current`. */
+    recognizing: boolean;
+    page: number;
+    pages: number;
     startedAt: string | null;
     finishedAt: string | null;
     nextAt: string | null;
     last: ScanResult | null;
   };
-  counts: { indexed: number; scan: number; unsupported: number; missing: number; replaced: number; withdrawn: number };
+  counts: { indexed: number; scan: number; unsupported: number; missing: number; replaced: number; withdrawn: number; recognized: number; unrecognized: number };
   pages: number;
   databaseBytes: number;
   libraryBytes: number;

@@ -16,10 +16,10 @@ const at = (days: number, h: number, m: number) => new Date(NOW.getFullYear(), N
 
 const idle = (): AdminState => ({
   scan: {
-    running: false, total: 4, done: 4, current: null, startedAt: at(-1, 18, 9), finishedAt: at(-1, 18, 10),
-    nextAt: at(1, 9, 0), last: { indexed: 3, unchanged: 0, scans: 1, unsupported: 0, missing: 0, error: null, unlisted: [] },
+    running: false, total: 4, done: 4, current: null, recognizing: false, page: 0, pages: 0, startedAt: at(-1, 18, 9), finishedAt: at(-1, 18, 10),
+    nextAt: at(1, 9, 0), last: { indexed: 3, unchanged: 0, scans: 1, unsupported: 0, missing: 0, recognized: 0, unrecognized: 0, error: null, unlisted: [] },
   },
-  counts: { indexed: 2341, scan: 2, unsupported: 1, missing: 0, replaced: 3, withdrawn: 1 },
+  counts: { indexed: 2341, scan: 2, unsupported: 1, missing: 0, replaced: 3, withdrawn: 1, recognized: 5, unrecognized: 1 },
   pages: 61204,
   databaseBytes: 3.1 * 1024 ** 3,
   libraryBytes: 15.2 * 1024 ** 3,
@@ -133,6 +133,20 @@ describe('State page', () => {
       expect(text()).not.toContain('Обход не идёт');
     });
 
+    it('shows recognition instead of files: the scan, its page, the bar by pages', async () => {
+      state = running();
+      state.scan = { ...state.scan, done: 1181, total: 1181, recognizing: true, current: 'СН РК/СН РК 5.01-12-2003.pdf', page: 3, pages: 15 };
+      await open();
+      expect(text()).toContain('Идёт обход папки');
+      expect(text()).toContain('Распознавание: /library/СН РК/СН РК 5.01-12-2003.pdf, страница 3 из 15');
+      expect(text()).not.toContain('файлов');
+      expect(text()).not.toContain('Сейчас:');
+      const bar = page.querySelector('[role=progressbar]')!;
+      expect(bar.getAttribute('aria-valuenow')).toBe('3');
+      expect(bar.getAttribute('aria-valuemax')).toBe('15');
+      expect((bar.querySelector('i') as HTMLElement).style.width).toBe('20%');
+    });
+
     it('says in words why the last scan went wrong', async () => {
       const said: [string, string][] = [
         ['library-unavailable', 'папка недоступна — ничего не изменено'],
@@ -205,6 +219,8 @@ describe('State page', () => {
     expect(tiles).toEqual([
       'В поиске 2 341 документ, 61 204 страницы',
       'Сканы 2 нет текстового слоя — в поиске не участвуют',
+      'Распознано 5 сканов в поиске с пометкой «распознан»',
+      'Не распознаётся 1 текст не найден — причина в списке ниже',
       'Не прочитаны 1 формат не поддерживается или файл повреждён',
       'Не действуют 4 заменены — 3, отменены — 1; в поиске остаются с пометкой',
       'Место 3,1 ГБ база; папка с документами — 15,2 ГБ',
@@ -221,6 +237,20 @@ describe('State page', () => {
         '/library/Сборники/сборник-2.zip → a/b.pdf Скан something odd вчера 18:11',
       ]);
       expect(page.querySelector('tbody .mono')).toBeTruthy();
+    });
+
+    it('says why a scan was not recognized', async () => {
+      problems = [
+        { path: 'a.pdf', entry: null, status: 'scan', reason: 'ocr: no text', indexedAt: at(0, 9, 41) },
+        { path: 'b.pdf', entry: null, status: 'scan', reason: 'ocr: timed out', indexedAt: at(0, 9, 41) },
+        { path: 'c.pdf', entry: null, status: 'scan', reason: 'ocr: Syntax Error: Couldn\'t read xref table', indexedAt: at(0, 9, 41) },
+      ];
+      await open();
+      expect(rows()).toEqual([
+        '/library/a.pdf Скан Распознать не удалось: на страницах не найден текст сегодня 09:41',
+        '/library/b.pdf Скан Распознавание страницы не уложилось в 2 минуты сегодня 09:41',
+        "/library/c.pdf Скан ocr: Syntax Error: Couldn't read xref table сегодня 09:41",
+      ]);
     });
 
     it('narrows to one kind with a tab', async () => {
