@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Kodex.Platform;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Pgvector;
 
 namespace Kodex.Library;
 
@@ -15,6 +16,7 @@ public sealed class LibraryScanner
     public const string Unavailable = "library-unavailable";
 
     private const int PagesPerStatement = 100;
+    private const int PassagesPerBatch = 16;
     private const int MaxArchiveEntries = 1000;
     internal const long MaxArchiveBytes = 200_000_000;
 
@@ -43,8 +45,10 @@ public sealed class LibraryScanner
     private int scans;
     private int unsupported;
 
-    public LibraryScanner(KodexDbContext database, ScanState state, TimeProvider time, IConfiguration configuration, ILogger<LibraryScanner> logger)
+    public LibraryScanner(KodexDbContext database, ScanState state, TimeProvider time, IConfiguration configuration, Embeddings embeddings, ILogger<LibraryScanner> logger)
     {
+        this.Embed = embeddings.Passages;
+        this.CanEmbed = () => embeddings.Available;
         this.logger = logger;
         this.database = database;
         this.state = state;
@@ -127,10 +131,13 @@ public sealed class LibraryScanner
             missing++;
         }
         var (recognized, unrecognized, reachable) = await this.RecognizeAllAsync(cancellationToken);
+        // The share dropped: the scan ends as soon as it can, as it does in the first two phases.
+        var embedded = reachable ? await this.EmbedAllAsync(cancellationToken) : 0;
         return new ScanSummary(this.indexed, this.unchanged, this.scans, this.unsupported, missing, reachable ? null : Unavailable)
         {
             Recognized = recognized,
             Unrecognized = unrecognized,
+            Embedded = embedded,
             // A clean scan with unseen files must not look clean to the administrator.
             Unlisted = folders.Where(f => !f.Value).Select(f => f.Key).Order(StringComparer.Ordinal).Take(ScanSummary.MaxUnlisted).ToList(),
         };
@@ -212,6 +219,81 @@ public sealed class LibraryScanner
         return (recognized, unrecognized, true);
     }
 
+    // The third phase: the indexed documents without passages of this model (new, read anew, or embedded by another model), one by one.
+    // It reads the index, not the library. A stop leaves the document as it was; a failure leaves it without passages, for the next scan to try again.
+    private async Task<int> EmbedAllAsync(CancellationToken cancellationToken)
+    {
+        var documents = await this.database.Set<Document>().AsNoTracking()
+            .Where(d => d.Status == Document.Indexed && d.EmbeddingModel != Embeddings.Model)
+            .Select(d => new { d.Id, d.Path, d.Entry }).ToListAsync(cancellationToken);
+        if (documents.Count == 0)
+        {
+            return 0;
+        }
+        if (!this.CanEmbed())
+        {
+            this.logger.LogWarning("{Count} documents are not embedded, search finds them by words only: the model files are not in Kodex:Embeddings:Path", documents.Count);
+            return 0;
+        }
+        documents = documents.OrderBy(d => d.Path, StringComparer.Ordinal).ThenBy(d => d.Entry, StringComparer.Ordinal).ToList();
+        var embedded = 0;
+        this.state.Embedding = true;
+        try
+        {
+            for (var n = 0; n < documents.Count; n++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var document = documents[n];
+                this.state.Current = document.Entry is null ? document.Path : $"{document.Path}/{document.Entry}";
+                (this.state.Page, this.state.Pages) = (n + 1, documents.Count);
+                try
+                {
+                    await this.EmbedAsync(document.Id, cancellationToken);
+                    embedded++;
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    this.logger.LogWarning(e, "\"{Document}\" was not embedded; the next scan tries again", this.state.Current);
+                    this.database.ChangeTracker.Clear();
+                }
+            }
+        }
+        finally
+        {
+            (this.state.Embedding, this.state.Current, this.state.Page, this.state.Pages) = (false, null, 0, 0);
+        }
+        return embedded;
+    }
+
+    // The vectors first, then one transaction: the old passages go and the new come, or neither. Of the row only the model
+    // is written: an administrator may have set the validity since the scan began.
+    private async Task EmbedAsync(Id document, CancellationToken cancellationToken)
+    {
+        var pages = await this.database.Set<Page>().AsNoTracking().Where(p => p.DocumentId == document).OrderBy(p => p.Number)
+            .Select(p => new { p.Number, p.Text }).ToListAsync(cancellationToken);
+        var passages = pages.SelectMany(p => Passages.Split(p.Text).Select((text, i) => new Passage { DocumentId = document, Page = p.Number, Number = i + 1, Text = text })).ToList();
+        for (var from = 0; from < passages.Count; from += PassagesPerBatch)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var batch = passages.Skip(from).Take(PassagesPerBatch).ToList();
+            var vectors = this.Embed(batch.Select(p => p.Text).ToList());
+            for (var i = 0; i < batch.Count; i++)
+            {
+                batch[i].Embedding = new Vector(vectors[i]);
+            }
+        }
+        await using var transaction = await this.database.Database.BeginTransactionAsync(cancellationToken);
+        await this.database.Database.ExecuteSqlRawAsync(
+            "delete from kodex.passages where document_id = @document",
+            [new NpgsqlParameter("document", document.Value)],
+            cancellationToken);
+        this.database.AddRange(passages);
+        await this.database.SaveChangesAsync(cancellationToken);
+        await this.database.Set<Document>().Where(d => d.Id == document).ExecuteUpdateAsync(s => s.SetProperty(d => d.EmbeddingModel, Embeddings.Model), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        this.database.ChangeTracker.Clear();
+    }
+
     // A plain file is read where it is; an entry from a temporary copy, as the first phase reads it.
     private async Task<Extraction> RecognizeAsync(Document document, CancellationToken cancellationToken)
     {
@@ -260,6 +342,12 @@ public sealed class LibraryScanner
 
     /// <summary>Whether scans can be recognized here; lets a test say yes or no whatever is installed.</summary>
     internal Func<bool> CanRecognize { get; set; } = Ocr.Available;
+
+    /// <summary>Vectors of passages; lets a test stand in for the model.</summary>
+    internal Func<IReadOnlyList<string>, float[][]> Embed { get; set; }
+
+    /// <summary>Whether the model is here; lets a test say yes or no whatever is installed.</summary>
+    internal Func<bool> CanEmbed { get; set; }
 
     /// <summary>Lists one folder; lets a test break a listing off midway, as Linux does at a name over 255 bytes.</summary>
     internal Func<DirectoryInfo, IEnumerable<FileSystemInfo>> Listing { get; set; } = folder => folder.EnumerateFileSystemInfos("*", ListingOptions);
@@ -540,6 +628,11 @@ public sealed class LibraryScanner
     // Null pages keep the text and only rebuild the search vector, whose designation and title parts may have changed.
     private async Task WriteAsync(Document document, IReadOnlyList<string>? pages, CancellationToken cancellationToken)
     {
+        if (pages is not null)
+        {
+            // The passages go with the pages; the third phase makes them anew.
+            document.EmbeddingModel = null;
+        }
         if (this.database.Entry(document).State == EntityState.Detached)
         {
             this.database.Update(document);
@@ -567,6 +660,10 @@ public sealed class LibraryScanner
         }
         else
         {
+            await this.database.Database.ExecuteSqlRawAsync(
+                "delete from kodex.passages where document_id = @document",
+                [new NpgsqlParameter("document", document.Id.Value)],
+                cancellationToken);
             await this.database.Database.ExecuteSqlRawAsync(
                 "delete from kodex.pages where document_id = @document",
                 [new NpgsqlParameter("document", document.Id.Value)],

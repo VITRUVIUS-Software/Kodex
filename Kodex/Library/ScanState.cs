@@ -16,10 +16,13 @@ public sealed record ScanSummary(int Indexed, int Unchanged, int Scans, int Unsu
 
     public int Unrecognized { get; init; }
 
+    /// <summary>Documents whose passages were embedded in this scan.</summary>
+    public int Embedded { get; init; }
+
     // The log line shows the folders, not the list's type name.
     private bool PrintMembers(StringBuilder builder)
     {
-        builder.Append(CultureInfo.InvariantCulture, $"Indexed = {this.Indexed}, Unchanged = {this.Unchanged}, Scans = {this.Scans}, Unsupported = {this.Unsupported}, Missing = {this.Missing}, Recognized = {this.Recognized}, Unrecognized = {this.Unrecognized}, Error = {this.Error}, Unlisted = [{string.Join(", ", this.Unlisted)}]");
+        builder.Append(CultureInfo.InvariantCulture, $"Indexed = {this.Indexed}, Unchanged = {this.Unchanged}, Scans = {this.Scans}, Unsupported = {this.Unsupported}, Missing = {this.Missing}, Recognized = {this.Recognized}, Unrecognized = {this.Unrecognized}, Embedded = {this.Embedded}, Error = {this.Error}, Unlisted = [{string.Join(", ", this.Unlisted)}]");
         return true;
     }
 }
@@ -47,6 +50,9 @@ public sealed class ScanState
 
     /// <summary>True once the files are read and the scans are being recognized; <see cref="Current"/> is then the document, <see cref="Page"/> of <see cref="Pages"/> its page.</summary>
     public bool Recognizing { get; set; }
+
+    /// <summary>True once the scans are done and documents are being embedded for search by meaning; <see cref="Current"/> is then the document, <see cref="Page"/> of <see cref="Pages"/> its place among those to embed.</summary>
+    public bool Embedding { get; set; }
 
     public int Page { get; set; }
 
@@ -76,6 +82,7 @@ public sealed class ScanState
             this.Done = 0;
             this.Current = null;
             this.Recognizing = false;
+            this.Embedding = false;
             this.Page = 0;
             this.Pages = 0;
             return true;
@@ -91,6 +98,7 @@ public sealed class ScanState
             this.Last = summary;
             this.Current = null;
             this.Recognizing = false;
+            this.Embedding = false;
         }
     }
 }

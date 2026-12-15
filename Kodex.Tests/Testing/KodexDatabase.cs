@@ -10,12 +10,12 @@ using Testcontainers.PostgreSql;
 namespace Kodex.Tests.Testing;
 
 /// <summary>
-/// A real PostgreSQL 17 migrated the same way as a deploy.
+/// A real PostgreSQL 17 with pgvector, migrated the same way as a deploy.
 /// Use it as an assembly fixture: <c>[assembly: AssemblyFixture(typeof(KodexDatabase))]</c>.
 /// </summary>
 public sealed class KodexDatabase : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("pgvector/pgvector:pg17").Build();
 
     public string ConnectionString => this.postgres.GetConnectionString();
 

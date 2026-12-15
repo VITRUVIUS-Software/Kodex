@@ -28,6 +28,7 @@ public sealed class KodexDbContext : DbContext, IDataProtectionKeyContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.HasPostgresExtension("vector");
         modelBuilder.Entity<Document>(document =>
         {
             document.ToTable("documents", t =>
@@ -54,6 +55,14 @@ public sealed class KodexDbContext : DbContext, IDataProtectionKeyContext
             // Filled by the scanner with setweight(designation, A) || setweight(title, B) || setweight(text, D).
             page.Property(p => p.Search).HasColumnType("tsvector");
             page.HasIndex(p => p.Search).HasMethod("gin");
+        });
+        modelBuilder.Entity<Passage>(passage =>
+        {
+            passage.ToTable("passages");
+            passage.HasKey(p => new { p.DocumentId, p.Page, p.Number });
+            passage.HasOne<Document>().WithMany().HasForeignKey(p => p.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            passage.Property(p => p.Embedding).HasColumnType($"vector({Embeddings.Dimensions})");
+            passage.HasIndex(p => p.Embedding).HasMethod("hnsw").HasOperators("vector_cosine_ops");
         });
         modelBuilder.Entity<Person>(person =>
         {

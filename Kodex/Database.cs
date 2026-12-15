@@ -7,7 +7,7 @@ public static class Database
 {
     public static IServiceCollection AddKodexDatabase(this IServiceCollection services, string? connectionString) =>
         services.AddDbContext<KodexDbContext>(options => options
-            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", KodexDbContext.Schema))
+            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", KodexDbContext.Schema).UseVector())
             .UseSnakeCaseNamingConvention());
 
     /// <summary>Applies migrations: deploys run it before the service starts.</summary>

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using NpgsqlTypes;
+using Pgvector;
 
 #nullable disable
 
@@ -22,6 +23,7 @@ namespace Kodex.Migrations
                 .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Kodex.Library.Document", b =>
@@ -37,6 +39,10 @@ namespace Kodex.Migrations
                     b.Property<string>("DesignationKey")
                         .HasColumnType("text")
                         .HasColumnName("designation_key");
+
+                    b.Property<string>("EmbeddingModel")
+                        .HasColumnType("text")
+                        .HasColumnName("embedding_model");
 
                     b.Property<string>("Entry")
                         .HasColumnType("text")
@@ -185,6 +191,42 @@ namespace Kodex.Migrations
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Search"), "gin");
 
                     b.ToTable("pages", "kodex");
+                });
+
+            modelBuilder.Entity("Kodex.Library.Passage", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<int>("Page")
+                        .HasColumnType("integer")
+                        .HasColumnName("page");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<Vector>("Embedding")
+                        .IsRequired()
+                        .HasColumnType("vector(384)")
+                        .HasColumnName("embedding");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("text");
+
+                    b.HasKey("DocumentId", "Page", "Number")
+                        .HasName("pk_passages");
+
+                    b.HasIndex("Embedding")
+                        .HasDatabaseName("ix_passages_embedding");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Embedding"), "hnsw");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Embedding"), new[] { "vector_cosine_ops" });
+
+                    b.ToTable("passages", "kodex");
                 });
 
             modelBuilder.Entity("Kodex.Marks.Favorite", b =>
@@ -518,6 +560,16 @@ namespace Kodex.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_pages_documents_document_id");
+                });
+
+            modelBuilder.Entity("Kodex.Library.Passage", b =>
+                {
+                    b.HasOne("Kodex.Library.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_passages_documents_document_id");
                 });
 
             modelBuilder.Entity("Kodex.Marks.Favorite", b =>

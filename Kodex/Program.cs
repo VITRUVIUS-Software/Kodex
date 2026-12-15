@@ -68,6 +68,8 @@ builder.Services.AddProblemDetails();
 builder.Services.AddKodexDatabase(builder.Configuration.GetConnectionString("Kodex"));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ScanState>();
+// The model files are in the image (Dockerfile); without them search is by words alone.
+builder.Services.AddSingleton(_ => new Embeddings(builder.Configuration.GetValue("Kodex:Embeddings:Path", Path.Combine(AppContext.BaseDirectory, "model"))!));
 builder.Services.AddScoped<LibraryScanner>();
 builder.Services.AddHostedService<ScanLoop>();
 builder.Services.AddHttpClient(ValiditySync.HttpClient, client => client.Timeout = TimeSpan.FromSeconds(30));
