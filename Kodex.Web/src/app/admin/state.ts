@@ -68,8 +68,8 @@ export class StatePage {
   }));
   protected readonly percent = computed(() => {
     const s = this.state()?.scan;
-    // While scans are recognized, the pages of the one being read.
-    const [done, total] = s?.recognizing ? [s.page, s.pages] : [s?.done ?? 0, s?.total ?? 0];
+    // While scans are recognized, the pages of the one being read; while documents are embedded, the documents.
+    const [done, total] = s?.recognizing || s?.embedding ? [s.page, s.pages] : [s?.done ?? 0, s?.total ?? 0];
     return total ? Math.min(100, (done / total) * 100) : 0;
   });
   protected readonly tabs: { id: Tab; label: string }[] = [

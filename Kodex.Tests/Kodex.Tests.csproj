@@ -8,6 +8,8 @@
   <ItemGroup>
     <!-- A one-page scan (a 150 dpi picture, no text layer) with a Russian and a Kazakh line, made with soffice and pdftoppm in the image. -->
     <None Include="scan.pdf" CopyToOutputDirectory="PreserveNewest" />
+    <!-- What the original multilingual-e5-small gives for three texts: dev/e5-reference.py. -->
+    <None Include="e5-reference.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

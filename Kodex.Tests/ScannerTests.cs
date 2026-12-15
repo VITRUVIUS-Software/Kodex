@@ -25,7 +25,7 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     // Every test starts from an empty index: rows of an earlier test would be "missing" in this folder.
     public async ValueTask InitializeAsync()
     {
-        await this.database.QueryAsync<int>("delete from kodex.pack_documents; delete from kodex.packs; delete from kodex.marks; delete from kodex.favorites; delete from kodex.pages; delete from kodex.documents; select 0");
+        await this.database.QueryAsync<int>("delete from kodex.pack_documents; delete from kodex.packs; delete from kodex.marks; delete from kodex.favorites; delete from kodex.passages; delete from kodex.pages; delete from kodex.documents; select 0");
     }
 
     public ValueTask DisposeAsync() => this.app.DisposeAsync();
@@ -36,7 +36,8 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         Action<string>? reading = null,
         Func<DirectoryInfo, IEnumerable<FileSystemInfo>, IEnumerable<FileSystemInfo>>? listing = null,
         Func<string, Action<int, int>?, CancellationToken, Task<Extraction>>? recognize = null,
-        CancellationToken? cancellation = null)
+        CancellationToken? cancellation = null,
+        Func<IReadOnlyList<string>, float[][]>? embed = null)
     {
         await using var scope = this.app.Services.CreateAsyncScope();
         var scanner = scope.ServiceProvider.GetRequiredService<LibraryScanner>();
@@ -49,6 +50,9 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         // No Tesseract unless a test brings its own: the real one, where installed, would make scans slow and the results vary.
         scanner.CanRecognize = () => recognize is not null;
         scanner.Recognize = recognize ?? ((_, _, _) => throw new InvalidOperationException("No recognition in this test"));
+        // No model either, unless a test brings one.
+        scanner.CanEmbed = () => embed is not null;
+        scanner.Embed = embed ?? (_ => throw new InvalidOperationException("No model in this test"));
         return await scanner.RunAsync(cancellation ?? TestContext.Current.CancellationToken);
     }
 
@@ -927,5 +931,223 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
 
         Assert.False(called);
         Assert.Null(Assert.Single(await this.DocumentsAsync()).Ocr);
+    }
+
+    private Task<long> PassagesAsync(Document document) =>
+        this.database.QueryAsync<long>($"select count(*) from kodex.passages where document_id = '{document.Id}'");
+
+    private Task<string> PassageTextAsync(Document document) =>
+        this.database.QueryAsync<string>($"select coalesce(string_agg(text, ' ' order by page, number), '') from kodex.passages where document_id = '{document.Id}'");
+
+    [Fact]
+    public async Task Scan_EmbedsIndexedDocuments_AfterRecognition()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm", "Second page of it"));
+        this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf(""));
+        this.folder.AddUnlisted("c.pdf", LibraryFolder.Pdf("Other text of a building norm"));
+        this.folder.AddUnlisted("d.pdf", LibraryFolder.Pdf("", ""));
+        var calls = new List<string>();
+        var progress = new List<(bool, string?, int, int)>();
+        var state = this.app.Services.GetRequiredService<ScanState>();
+
+        var summary = await this.ScanAsync(
+            reading: relative => calls.Add(relative),
+            recognize: (pdf, page, cancellationToken) =>
+            {
+                calls.Add("ocr");
+                // d.pdf stays a scan: it is not embedded.
+                return calls.Count(c => c == "ocr") == 1 ? Reads("Кладка стен из кирпича")(pdf, page, cancellationToken) : Task.FromResult(Extraction.Refused(Extraction.Scan, Ocr.NoText));
+            },
+            embed: texts =>
+            {
+                calls.Add("embed " + texts[0]);
+                progress.Add((state.Embedding, state.Current, state.Page, state.Pages));
+                return Meaning.Of(texts);
+            });
+
+        Assert.Equal(["a.pdf", "b.pdf", "c.pdf", "d.pdf", "ocr", "ocr", "embed Some text of a building norm", "embed Кладка стен из кирпича", "embed Other text of a building norm"], calls);
+        Assert.Equal([(true, "a.pdf", 1, 3), (true, "b.pdf", 2, 3), (true, "c.pdf", 3, 3)], progress);
+        Assert.Equal(3, summary.Embedded);
+        Assert.False(state.Embedding);
+        var documents = await this.DocumentsAsync();
+        Assert.Equal([Embeddings.Model, Embeddings.Model, Embeddings.Model, null], documents.Select(d => d.EmbeddingModel));
+        Assert.Equal(2, await this.PassagesAsync(documents[0]));
+        Assert.Equal("Some text of a building norm Second page of it", await this.PassageTextAsync(documents[0]));
+        Assert.Equal(1, await this.PassagesAsync(documents[1]));
+        Assert.Equal(0, await this.PassagesAsync(documents[3]));
+        Assert.Equal(1L, await this.database.QueryAsync<long>($"select count(*) from kodex.passages where document_id = '{documents[0].Id}' and page = 2 and number = 1 and vector_dims(embedding) = 384"));
+    }
+
+    [Fact]
+    public async Task Scan_EmbedsInBatchesOf16()
+    {
+        this.folder.AddUnlisted("a.html", LibraryFolder.Html(Enumerable.Range(1, 40).Select(n => $"Абзац {n} " + string.Join(" ", Enumerable.Repeat("текст", 150)))));
+        var batches = new List<int>();
+
+        await this.ScanAsync(embed: texts =>
+        {
+            batches.Add(texts.Count);
+            return Meaning.Of(texts);
+        });
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.True(batches.Count > 1);
+        Assert.All(batches, b => Assert.InRange(b, 1, 16));
+        Assert.Equal(batches.Sum(), await this.PassagesAsync(document));
+    }
+
+    [Fact]
+    public async Task Scan_EmbeddedDocument_IsNotEmbeddedAgain()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        var calls = 0;
+        Func<IReadOnlyList<string>, float[][]> embed = texts =>
+        {
+            calls++;
+            return Meaning.Of(texts);
+        };
+
+        await this.ScanAsync(embed: embed);
+        var summary = await this.ScanAsync(embed: embed);
+
+        Assert.Equal(1, calls);
+        Assert.Equal(0, summary.Embedded);
+        Assert.Equal(1, await this.PassagesAsync(Assert.Single(await this.DocumentsAsync())));
+    }
+
+    [Fact]
+    public async Task Scan_ChangedFile_IsEmbeddedAgain()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Old wording of the norm", "Old second page"));
+        await this.ScanAsync(embed: Meaning.Of);
+        var seen = "";
+
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("New wording after the amendment"));
+        var summary = await this.ScanAsync(embed: texts =>
+        {
+            // The first phase dropped the old passages with the old pages.
+            seen = this.PassageTextAsync(Assert.Single(this.DocumentsAsync().GetAwaiter().GetResult())).GetAwaiter().GetResult();
+            return Meaning.Of(texts);
+        });
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal("", seen);
+        Assert.Equal(1, summary.Embedded);
+        Assert.Equal(Embeddings.Model, document.EmbeddingModel);
+        Assert.Equal("New wording after the amendment", await this.PassageTextAsync(document));
+    }
+
+    [Fact]
+    public async Task Scan_OtherModel_IsEmbeddedAgain()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        await this.ScanAsync(embed: Meaning.Of);
+        await this.database.QueryAsync<int>("update kodex.documents set embedding_model = 'multilingual-e5-tiny'; select 0");
+        var calls = 0;
+
+        var summary = await this.ScanAsync(embed: texts =>
+        {
+            calls++;
+            return Meaning.Of(texts);
+        });
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal((1, 1), (calls, summary.Embedded));
+        Assert.Equal(Embeddings.Model, document.EmbeddingModel);
+        Assert.Equal(1, await this.PassagesAsync(document));
+    }
+
+    [Fact]
+    public async Task Scan_NoModel_SkipsPhase()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Reinforcement of masonry with meshes"));
+        await using var scope = this.app.Services.CreateAsyncScope();
+        var scanner = scope.ServiceProvider.GetRequiredService<LibraryScanner>();
+        var called = false;
+        scanner.CanRecognize = () => false;
+        scanner.CanEmbed = () => false;
+        scanner.Embed = texts =>
+        {
+            called = true;
+            return Meaning.Of(texts);
+        };
+
+        var summary = await scanner.RunAsync(TestContext.Current.CancellationToken);
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.False(called);
+        Assert.Equal(0, summary.Embedded);
+        Assert.Equal((Document.Indexed, (string?)null), (document.Status, document.EmbeddingModel));
+        Assert.Equal(0, await this.PassagesAsync(document));
+        Assert.Equal(1L, await this.FoundAsync(document, "reinforcement"));
+    }
+
+    [Fact]
+    public async Task Scan_EmbedCancelled_LeavesDocumentAsWas()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        await this.ScanAsync(embed: Meaning.Of);
+        await this.database.QueryAsync<int>("update kodex.documents set embedding_model = 'multilingual-e5-tiny'; select 0");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => this.ScanAsync(embed: _ => throw new OperationCanceledException()));
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal("multilingual-e5-tiny", document.EmbeddingModel);
+        Assert.Equal("Some text of a building norm", await this.PassageTextAsync(document));
+    }
+
+    [Fact]
+    public async Task Scan_EmbedThrows_GoesOn()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf("Other text of a building norm"));
+        var calls = 0;
+        Func<IReadOnlyList<string>, float[][]> embed = texts => ++calls == 1 ? throw new InvalidOperationException("the model failed") : Meaning.Of(texts);
+
+        var summary = await this.ScanAsync(embed: embed);
+
+        var documents = await this.DocumentsAsync();
+        Assert.Equal(1, summary.Embedded);
+        Assert.Equal(((string?)null, Embeddings.Model), (documents[0].EmbeddingModel, documents[1].EmbeddingModel));
+        Assert.Equal(0, await this.PassagesAsync(documents[0]));
+        Assert.Equal(1, await this.PassagesAsync(documents[1]));
+
+        // The next scan tries it again.
+        Assert.Equal(1, (await this.ScanAsync(embed: embed)).Embedded);
+        Assert.Equal(Embeddings.Model, (await this.DocumentsAsync())[0].EmbeddingModel);
+    }
+
+    [Fact]
+    public async Task Scan_Embedding_KeepsValidity()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+
+        await this.ScanAsync(embed: texts =>
+        {
+            // The administrator answers while the document is being embedded, after the scanner read the row.
+            this.database.QueryAsync<int>("update kodex.documents set validity = 'withdrawn', validity_set_at = now(); select 0").GetAwaiter().GetResult();
+            return Meaning.Of(texts);
+        });
+
+        var document = Assert.Single(await this.DocumentsAsync());
+        Assert.Equal(Embeddings.Model, document.EmbeddingModel);
+        Assert.Equal(Document.Withdrawn, document.Validity);
+        Assert.NotNull(document.ValiditySetAt);
+    }
+
+    [Fact]
+    public async Task Scan_MissingDocument_LosesPassages()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf("Other text of a building norm"));
+        await this.ScanAsync(embed: Meaning.Of);
+
+        File.Delete(Path.Combine(this.folder.Path, "b.pdf"));
+        await this.ScanAsync(embed: Meaning.Of);
+
+        var gone = (await this.DocumentsAsync())[1];
+        Assert.Equal(Document.Missing, gone.Status);
+        Assert.Null(gone.EmbeddingModel);
+        Assert.Equal(0, await this.PassagesAsync(gone));
     }
 }

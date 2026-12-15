@@ -16,7 +16,9 @@ COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY Kodex/Kodex.csproj Kodex/
 RUN dotnet restore Kodex/Kodex.csproj
 COPY Kodex/ Kodex/
-RUN dotnet publish Kodex/Kodex.csproj -c Release --no-restore -o /app
+# ONNX Runtime brings its library for every platform; the image needs Linux only.
+RUN dotnet publish Kodex/Kodex.csproj -c Release --no-restore -o /app \
+    && find /app/runtimes -mindepth 1 -maxdepth 1 ! -name 'linux-*' -exec rm -rf {} +
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # LibreOffice reads old .doc files (converted to .docx on the fly); DejaVu gives it Cyrillic glyphs.
@@ -25,6 +27,13 @@ RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libreoffice-writer-nogui fonts-dejavu \
        poppler-utils tesseract-ocr tesseract-ocr-rus tesseract-ocr-kaz \
     && rm -rf /var/lib/apt/lists/*
+# multilingual-e5-small (int8) and its vocabulary for search by meaning, at a fixed revision, checked by hash
+# (Library/Embeddings.cs; dev/e5-reference.py checks a new one). Nothing is fetched when the service runs.
+ARG E5=https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx
+# Made first: a folder ADD makes would get the files' mode, and the service could not enter it.
+RUN mkdir -p /app/model
+ADD --chmod=644 --checksum=sha256:dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88 ${E5}/model_qint8_avx512_vnni.onnx /app/model/model.onnx
+ADD --chmod=644 --checksum=sha256:cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865 ${E5}/sentencepiece.bpe.model /app/model/sentencepiece.bpe.model
 WORKDIR /app
 COPY --from=build /app .
 # The service answers the app's files and index.html for its routes (Program.cs).

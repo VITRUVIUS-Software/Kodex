@@ -2,7 +2,7 @@
 # Developers build the image from source with compose.dev.yaml (README).
 services:
   db:
-    image: postgres:17
+    image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
       POSTGRES_DB: kodex

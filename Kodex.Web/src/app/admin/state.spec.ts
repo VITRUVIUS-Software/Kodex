@@ -16,10 +16,10 @@ const at = (days: number, h: number, m: number) => new Date(NOW.getFullYear(), N
 
 const idle = (): AdminState => ({
   scan: {
-    running: false, total: 4, done: 4, current: null, recognizing: false, page: 0, pages: 0, startedAt: at(-1, 18, 9), finishedAt: at(-1, 18, 10),
-    nextAt: at(1, 9, 0), last: { indexed: 3, unchanged: 0, scans: 1, unsupported: 0, missing: 0, recognized: 0, unrecognized: 0, error: null, unlisted: [] },
+    running: false, total: 4, done: 4, current: null, recognizing: false, embedding: false, page: 0, pages: 0, startedAt: at(-1, 18, 9), finishedAt: at(-1, 18, 10),
+    nextAt: at(1, 9, 0), last: { indexed: 3, unchanged: 0, scans: 1, unsupported: 0, missing: 0, recognized: 0, unrecognized: 0, embedded: 3, error: null, unlisted: [] },
   },
-  counts: { indexed: 2341, scan: 2, unsupported: 1, missing: 0, replaced: 3, withdrawn: 1, recognized: 5, unrecognized: 1 },
+  counts: { indexed: 2341, scan: 2, unsupported: 1, missing: 0, replaced: 3, withdrawn: 1, recognized: 5, unrecognized: 1, embedded: 2300 },
   pages: 61204,
   databaseBytes: 3.1 * 1024 ** 3,
   libraryBytes: 15.2 * 1024 ** 3,
@@ -148,6 +148,20 @@ describe('State page', () => {
       expect((bar.querySelector('i') as HTMLElement).style.width).toBe('20%');
     });
 
+    it('shows the embedding for search by meaning: the document, n of m documents, the bar by documents', async () => {
+      state = running();
+      state.scan = { ...state.scan, done: 1181, total: 1181, embedding: true, current: 'ГОСТ/Бетоны/ГОСТ 26633-2015.pdf', page: 41, pages: 205 };
+      await open();
+      expect(text()).toContain('Идёт обход папки');
+      expect(page.querySelector('.now')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Поиск по смыслу: /library/ГОСТ/Бетоны/ГОСТ 26633-2015.pdf, 41 из 205 документов');
+      expect(page.querySelector('.current')?.classList).toContain('mono');
+      expect(text()).not.toContain('файлов');
+      const bar = page.querySelector('[role=progressbar]')!;
+      expect(bar.getAttribute('aria-valuenow')).toBe('41');
+      expect(bar.getAttribute('aria-valuemax')).toBe('205');
+      expect((bar.querySelector('i') as HTMLElement).style.width).toBe('20%');
+    });
+
     it('says in words why the last scan went wrong', async () => {
       const said: [string, string][] = [
         ['library-unavailable', 'папка недоступна — ничего не изменено'],
@@ -219,6 +233,7 @@ describe('State page', () => {
     const tiles = [...page.querySelectorAll('.tile')].map(flat);
     expect(tiles).toEqual([
       'В поиске 2 341 документ, 61 204 страницы',
+      'Поиск по смыслу 2 300 из 2 341 документа — остальные пока находятся только по словам',
       'Сканы 2 нет текстового слоя — в поиске не участвуют',
       'Распознано 5 сканов в поиске с пометкой «распознан»',
       'Не распознаётся 1 текст не найден — причина в списке ниже',

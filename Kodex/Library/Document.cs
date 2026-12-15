@@ -67,6 +67,9 @@ public sealed class Document
     /// <summary>Null: not tried; <see cref="OcrDone"/>: the text was recognized from pictures and may have errors; <see cref="OcrFailed"/>: tried, <see cref="Reason"/> says why it did not work.</summary>
     public string? Ocr { get; set; }
 
+    /// <summary>The model whose vectors the passages have (<see cref="Embeddings.Model"/>); null while the document has none.</summary>
+    public string? EmbeddingModel { get; set; }
+
     /// <summary><see cref="InForce"/>, <see cref="Replaced"/> or <see cref="Withdrawn"/>; not <see cref="Status"/>, which is about the text.</summary>
     public string Validity { get; set; } = InForce;
 
