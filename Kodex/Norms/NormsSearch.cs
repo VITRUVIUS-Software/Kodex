@@ -4,6 +4,7 @@ using Kodex.Packs;
 using Kodex.People;
 using Kodex.Platform;
 using Microsoft.EntityFrameworkCore;
+using Pgvector;
 
 namespace Kodex.Norms;
 
@@ -15,10 +16,13 @@ internal sealed record NormRow(Guid DocumentId, string? Designation, string Titl
 
 internal sealed record SectionRow(string Section, int Count);
 
-/// <summary>Looks up norms: by designation first, then by words in the text. Only indexed documents: scans have no text, missing ones are gone.</summary>
+/// <summary>Looks up norms: by designation first, then by words and by meaning in the text. Only indexed documents: scans have no text, missing ones are gone.</summary>
 public static class NormsSearch
 {
     public const int MaxQuery = 200;
+    // Pages by words and passages by meaning, each list this long, merged by their places in it (reciprocal rank fusion).
+    private const int ListLength = 50;
+    private const int Fusion = 60;
     private const int SnippetLength = 300;
     // Snippet contract for clients: text between U+E000 and U+E001 is a hit to highlight; everything else is plain
     // text (it may contain "<" or "&" from the norm itself) and must never be fed to an HTML renderer.
@@ -30,7 +34,7 @@ public static class NormsSearch
     /// <paramref name="pack"/>, <paramref name="section"/> and <paramref name="document"/> narrow the search; a pack the caller
     /// cannot see and a document gone from the library are not found.
     /// </summary>
-    public static async Task<IResult> HandleAsync(string? q, int? limit, string? pack, string? section, string? document, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, CancellationToken cancellationToken)
+    public static async Task<IResult> HandleAsync(string? q, int? limit, string? pack, string? section, string? document, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, Embeddings embeddings, CancellationToken cancellationToken)
     {
         var query = q?.Trim() ?? "";
         if (query.Length is 0 or > MaxQuery)
@@ -85,13 +89,42 @@ public static class NormsSearch
                   and ({anySection} or d.section = {inSection})
                   and ({anyDocument} or d.id = {documentId})
                 order by rank desc
-                limit {take}
+                limit {ListLength}
             ) p
             join kodex.documents d on d.id = p.document_id
             order by p.rank desc
             """).ToListAsync(cancellationToken);
+        var byMeaning = new List<NormRow>();
+        if (embeddings.Available)
+        {
+            var vector = new Vector(embeddings.Query(query));
+            // Filters are applied while the index is walked, not after its first matches: otherwise a narrow filter finds next to nothing.
+            await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+            await database.Database.ExecuteSqlRawAsync("set local hnsw.iterative_scan = relaxed_order", cancellationToken);
+            // The snippet is the passage: the words did not find it, so there is nothing to mark.
+            byMeaning = await database.Database.SqlQuery<NormRow>($"""
+                with nearest as materialized (
+                    select s.document_id, s.page, s.text, s.embedding <=> {vector} as distance
+                    from kodex.passages s
+                    join kodex.documents d on d.id = s.document_id
+                    where d.status = 'indexed'
+                      and ({anyPack} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = d.id))
+                      and ({anySection} or d.section = {inSection})
+                      and ({anyDocument} or d.id = {documentId})
+                    order by s.embedding <=> {vector}
+                    limit {ListLength}
+                )
+                select d.id as document_id, d.designation as designation, d.title as title, d.section as section,
+                       n.page as page, n.text as snippet,
+                       d.validity as validity, d.replaced_by as replaced_by, d.validity_synced as validity_synced, coalesce(d.ocr = 'done', false) as ocr
+                from nearest n
+                join kodex.documents d on d.id = n.document_id
+                order by n.distance
+                """).ToListAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
 
-        return Results.Json(byDesignation.Concat(byText).Take(take).Select(row => new NormHit(new Id(row.DocumentId), row.Designation, row.Title, row.Section, row.Page, Cut(row.Snippet), row.Validity, row.ReplacedBy, row.ValiditySynced, row.Ocr)));
+        return Results.Json(byDesignation.Concat(Fuse(byText, byMeaning)).Take(take).Select(row => new NormHit(new Id(row.DocumentId), row.Designation, row.Title, row.Section, row.Page, Cut(row.Snippet), row.Validity, row.ReplacedBy, row.ValiditySynced, row.Ocr)));
     }
 
     /// <summary>
@@ -169,6 +202,22 @@ public static class NormsSearch
     }
 
     private static IResult NotFound() => Result.Fail("not-found").ToProblem(StatusCodes.Status404NotFound);
+
+    // A page high in both lists comes first; one high in one list goes before one low in both. The best passage stands for its page,
+    // and a page the words found keeps their snippet. A list alone keeps its order.
+    private static IEnumerable<NormRow> Fuse(List<NormRow> byText, List<NormRow> byMeaning)
+    {
+        var score = new Dictionary<(Guid, int?), double>();
+        foreach (var list in new[] { byText, byMeaning.DistinctBy(r => (r.DocumentId, r.Page)).ToList() })
+        {
+            for (var rank = 0; rank < list.Count; rank++)
+            {
+                var key = (list[rank].DocumentId, list[rank].Page);
+                score[key] = score.GetValueOrDefault(key) + 1.0 / (Fusion + rank + 1);
+            }
+        }
+        return byText.Concat(byMeaning).DistinctBy(r => (r.DocumentId, r.Page)).OrderByDescending(r => score[(r.DocumentId, r.Page)]);
+    }
 
     private static string Cut(string text)
     {

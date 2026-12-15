@@ -35,8 +35,8 @@ public static class AdminEndpoints
             .ToDictionaryAsync(g => g.Ocr, g => g.Count, cancellationToken);
         return Results.Json(new
         {
-            scan = new { running = scan.Running, total = scan.Total, done = scan.Done, current = scan.Current, recognizing = scan.Recognizing, page = scan.Page, pages = scan.Pages, startedAt = scan.StartedAt, finishedAt = scan.FinishedAt, nextAt = scan.NextAt, last = scan.Last },
-            counts = new { indexed = Count(Document.Indexed), scan = Count(Document.Scan), unsupported = Count(Document.Unsupported), missing = Count(Document.Missing), replaced = validity.GetValueOrDefault(Document.Replaced), withdrawn = validity.GetValueOrDefault(Document.Withdrawn), recognized = ocr.GetValueOrDefault(Document.OcrDone), unrecognized = ocr.GetValueOrDefault(Document.OcrFailed) },
+            scan = new { running = scan.Running, total = scan.Total, done = scan.Done, current = scan.Current, recognizing = scan.Recognizing, embedding = scan.Embedding, page = scan.Page, pages = scan.Pages, startedAt = scan.StartedAt, finishedAt = scan.FinishedAt, nextAt = scan.NextAt, last = scan.Last },
+            counts = new { indexed = Count(Document.Indexed), scan = Count(Document.Scan), unsupported = Count(Document.Unsupported), missing = Count(Document.Missing), replaced = validity.GetValueOrDefault(Document.Replaced), withdrawn = validity.GetValueOrDefault(Document.Withdrawn), recognized = ocr.GetValueOrDefault(Document.OcrDone), unrecognized = ocr.GetValueOrDefault(Document.OcrFailed), embedded = await database.Set<Document>().CountAsync(d => d.Status == Document.Indexed && d.EmbeddingModel == Embeddings.Model, cancellationToken) },
             pages = await database.Set<Page>().CountAsync(cancellationToken),
             databaseBytes = await database.Database.SqlQuery<long>($"select pg_database_size(current_database()) as \"Value\"").SingleAsync(cancellationToken),
             // Plain files only: an entry's Size is its archive's, which is counted once as the archive itself.
