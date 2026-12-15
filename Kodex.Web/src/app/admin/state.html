@@ -11,7 +11,7 @@
     @if (s.scan.running) {
       <div class="line">
         <b><i class="dot"></i>Идёт обход папки</b>
-        @if (!s.scan.recognizing) {
+        @if (!s.scan.recognizing && !s.scan.embedding) {
           <span class="mono">{{ number(s.scan.done) }} / {{ number(s.scan.total) }} файлов</span>
         }
         @if (s.scan.startedAt) {
@@ -19,11 +19,13 @@
         }
       </div>
       <div class="bar" role="progressbar" aria-label="Обход папки" aria-valuemin="0"
-        [attr.aria-valuenow]="s.scan.recognizing ? s.scan.page : s.scan.done" [attr.aria-valuemax]="s.scan.recognizing ? s.scan.pages : s.scan.total">
+        [attr.aria-valuenow]="s.scan.recognizing || s.scan.embedding ? s.scan.page : s.scan.done" [attr.aria-valuemax]="s.scan.recognizing || s.scan.embedding ? s.scan.pages : s.scan.total">
         <i [style.width.%]="percent()"></i>
       </div>
       @if (s.scan.recognizing) {
         <p class="now">Распознавание: <span class="mono current">/library/{{ s.scan.current }}</span>, страница {{ number(s.scan.page) }} из {{ number(s.scan.pages) }}</p>
+      } @else if (s.scan.embedding) {
+        <p class="now">Поиск по смыслу: <span class="mono current">/library/{{ s.scan.current }}</span>, {{ number(s.scan.page) }} из {{ number(s.scan.pages) }} {{ plural(s.scan.pages, ['документа', 'документов', 'документов']) }}</p>
       } @else if (s.scan.current) {
         <p class="now">Сейчас: <span class="mono current">/library/{{ s.scan.current }}</span></p>
       }
@@ -71,6 +73,11 @@
       <span class="caps"><i class="sq ok"></i>В поиске</span>
       <b>{{ number(s.counts.indexed) }}</b>
       <span>{{ plural(s.counts.indexed, ['документ', 'документа', 'документов']) }}, {{ number(s.pages) }} {{ plural(s.pages, ['страница', 'страницы', 'страниц']) }}</span>
+    </div>
+    <div class="panel tile">
+      <span class="caps"><i class="sq ok"></i>Поиск по смыслу</span>
+      <b>{{ number(s.counts.embedded) }}</b>
+      <span>из {{ number(s.counts.indexed) }} {{ plural(s.counts.indexed, ['документа', 'документов', 'документов']) }} — остальные пока находятся только по словам</span>
     </div>
     <div class="panel tile">
       <span class="caps"><i class="sq soon"></i>Сканы</span>

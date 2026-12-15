@@ -113,7 +113,7 @@ export interface AdminPerson {
   lastSeenAt: string | null;
 }
 
-export interface ScanResult { indexed: number; unchanged: number; scans: number; unsupported: number; missing: number; recognized: number; unrecognized: number; error: string | null;
+export interface ScanResult { indexed: number; unchanged: number; scans: number; unsupported: number; missing: number; recognized: number; unrecognized: number; embedded: number; error: string | null;
   /** Folders (relative to the library, `.` is the library itself) the scan could not list. */
   unlisted: string[] }
 export interface AdminState {
@@ -121,10 +121,12 @@ export interface AdminState {
     running: boolean;
     total: number;
     done: number;
-    /** The file, or while `recognizing` the scan, being read now. */
+    /** The file, or while `recognizing` the scan, or while `embedding` the document, being read now. */
     current: string | null;
     /** Files are read; scans are being recognized, `page` of `pages` of `current`. */
     recognizing: boolean;
+    /** Scans are done; documents are embedded for search by meaning, `current` is document `page` of `pages`. */
+    embedding: boolean;
     page: number;
     pages: number;
     startedAt: string | null;
@@ -132,7 +134,9 @@ export interface AdminState {
     nextAt: string | null;
     last: ScanResult | null;
   };
-  counts: { indexed: number; scan: number; unsupported: number; missing: number; replaced: number; withdrawn: number; recognized: number; unrecognized: number };
+  counts: { indexed: number; scan: number; unsupported: number; missing: number; replaced: number; withdrawn: number; recognized: number; unrecognized: number;
+    /** Indexed documents with passages of the current model, found by meaning too. */
+    embedded: number };
   pages: number;
   databaseBytes: number;
   libraryBytes: number;
