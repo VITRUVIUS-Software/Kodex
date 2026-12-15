@@ -88,7 +88,12 @@ What the sign-in page shows.
 
 The filters combine.
 
-Answer: an array of hits, at most `limit`. First the documents whose designation starts with `q` (spelling noise ignored: `ГОСТ 26633` finds `ГОСТ 26633-2015`; an exact match first) or, when `q` has a number, holds it from one of its parts (`1992-1-1` finds `СП РК EN 1992-1-1:2004/2011`), then pages that contain the words, best first (Russian stemming; PostgreSQL web search syntax: `"phrase"`, `-word`, `or`). Only indexed documents. A document can appear in both parts.
+Answer: an array of hits, at most `limit`. First the documents whose designation starts with `q` (spelling noise ignored: `ГОСТ 26633` finds `ГОСТ 26633-2015`; an exact match first) or, when `q` has a number, holds it from one of its parts (`1992-1-1` finds `СП РК EN 1992-1-1:2004/2011`), then pages found by words and by meaning, best first. Only indexed documents. A document can appear in both parts.
+
+- By words: pages that contain them (Russian stemming; PostgreSQL web search syntax: `"phrase"`, `-word`, `or`), the 50 best.
+- By meaning: the 50 passages (parts of a page up to 1000 characters) nearest to the query in a local model (multilingual-e5-small, Russian and Kazakh, run inside Kodex: nothing leaves the server), the best passage standing for its page. A query in one's own words finds a page that says it otherwise. There is no threshold: a query about nothing in the library still gets the nearest pages.
+- The two lists are merged by their places in them (reciprocal rank fusion): a page high in both comes first. A page found by words has a `snippet` with the hits marked; a page found by meaning alone has its passage as the `snippet`, nothing marked.
+- A document is found by meaning once the scan has embedded it (`counts.embedded` in `GET /api/admin/state`); until then, and when the image has no model files, by words only. `GET /api/norms/sections` counts the documents found by designation and words, not by meaning.
 
 ```json
 [
@@ -343,9 +348,9 @@ Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pa
 
 ```json
 {
-  "scan": { "running": false, "total": 4, "done": 4, "current": null, "recognizing": false, "page": 0, "pages": 0, "startedAt": "…", "finishedAt": "…", "nextAt": "…",
-            "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "recognized": 0, "unrecognized": 0, "error": null, "unlisted": [] } },
-  "counts": { "indexed": 3, "scan": 1, "unsupported": 0, "missing": 0, "replaced": 1, "withdrawn": 0, "recognized": 0, "unrecognized": 0 },
+  "scan": { "running": false, "total": 4, "done": 4, "current": null, "recognizing": false, "embedding": false, "page": 0, "pages": 0, "startedAt": "…", "finishedAt": "…", "nextAt": "…",
+            "last": { "indexed": 3, "unchanged": 0, "scans": 1, "unsupported": 0, "missing": 0, "recognized": 0, "unrecognized": 0, "embedded": 3, "error": null, "unlisted": [] } },
+  "counts": { "indexed": 3, "scan": 1, "unsupported": 0, "missing": 0, "replaced": 1, "withdrawn": 0, "recognized": 0, "unrecognized": 0, "embedded": 3 },
   "pages": 3, "databaseBytes": 8140467, "libraryBytes": 42962, "scanMinutes": 10,
   "validitySync": { "source": "https://kodex.vitruvius.example", "checkedAt": "…", "applied": 12, "error": null }
 }
@@ -354,8 +359,9 @@ Adds the document; twice is the same as once. `204`. Errors: `404 not-found` (pa
 - `scan`: the running scan (`total`, `done`, `current` file) and the last one. `last` is null before the first scan. `last.error`: `library-unavailable` (the folder is missing, cannot be listed, or is empty while documents are indexed: nothing was changed; or it went away during the scan: what was read before stays, the rest is as it was), `scan-stopped` (the service stopped), `scan-failed` (see the log).
 - `scan.last.unlisted`: folders, relative to the library with `/` (`.` is the library itself), whose listing broke off or could not be opened in the last scan; sorted, at most 50, empty when none. Files there may be unseen: what was listed is scanned, and the documents of that folder that were not seen (its files, and those of its subfolders the scan did not reach) stay as they were, not missing. A subfolder listed to the end still marks its deleted files missing. The usual cause is a file name longer than 255 bytes (about 127 Cyrillic letters, extension included), which Linux cannot read; the fix is to shorten it. Also a folder the service may not read.
 - `scan.recognizing`: the files are read and the scans not tried yet are being recognized, one by one; `current` is then the scan (`path/entry` for a file inside a ZIP), `page` of `pages` its page. `last.recognized` and `last.unrecognized`: scans recognized, and found without text or timed out, in that scan. A library gone during recognition ends the scan with `library-unavailable`; the scans left stay as they were.
+- `scan.embedding`: the scans are done and documents are being embedded for search by meaning (passages and their vectors made from the text), one by one: the indexed documents not embedded yet, read anew, or embedded by another model; `current` is then the document, `page` of `pages` its place among them (document n of m). `last.embedded`: documents embedded in that scan. The first scan after an upgrade to search by meaning embeds the whole library and takes long; a stop leaves the document being embedded as it was, and the next scan goes on. A document that fails is left unembedded (found by words) and tried again at the next scan.
 - `scan.nextAt`: when the timer scans next (it waits `scanMinutes` after its own scan ends; a manual scan does not move it); null while the timer is off.
-- `counts`: documents by status; `replaced` and `withdrawn` count documents in the library by `validity`; `recognized`, indexed documents whose text was recognized from a scan; `unrecognized`, scans not tried again until their file changes (no text, or a page timed out; `scan` counts them too).
+- `counts`: documents by status; `replaced` and `withdrawn` count documents in the library by `validity`; `recognized`, indexed documents whose text was recognized from a scan; `unrecognized`, scans not tried again until their file changes (no text, or a page timed out; `scan` counts them too); `embedded`, indexed documents with passages of the current model, found by meaning too.
 - `libraryBytes`: the size of the files in the library (a ZIP counted once).
 - `validitySync`: null without `Kodex__ValiditySource`. `checkedAt`: the last try, null before the first. `applied`: documents in the library whose validity now comes from the source, as counted after the last successful sync. `error`: why the last try changed nothing — `source-unreachable` (no answer, timeout, an HTTP error), `source-invalid` (not the expected JSON, or an entry that is not a valid status), `source-too-large` (over 5 MB), `sync-failed` (see the log); null after a success.
 
@@ -409,6 +415,7 @@ Environment variables of the image (everything else is in the settings above):
 | `Kodex__Identity__ClientId` | empty | this instance's client at the sign-in server; empty = no VITRUVIUS sign-in in the browser |
 | `Kodex__ValidityPublish` | `false` | `true` only at Kodex VITRUVIUS: gives its statuses at `GET /api/validity`; otherwise that is `404` |
 | `Kodex__ValiditySource` | empty | another Kodex (Kodex VITRUVIUS) to take validity from, its base address without `/api`; empty = no sync (see `GET /api/validity`) |
+| `Kodex__Embeddings__Path` | `/app/model` | the folder with `model.onnx` and `sentencepiece.bpe.model` of multilingual-e5-small (in the image); without them search is by words only |
 | `Kodex__PublicUrl` | empty | the address people open Kodex at; empty = taken from the request (wrong behind an HTTPS proxy) |
 
 Commands of the image: `migrate` (brings the database schema up to date, then exits), `admin add "<name>"` (an administrator with a key, printed once), `admin add --account <sub> "<name>"` (an administrator who signs in with that VITRUVIUS account; a removed person with that account is restored, and the command says so). An `http://` authority is logged as a warning at start: the signing keys are fetched unencrypted.

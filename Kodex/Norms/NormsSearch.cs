@@ -203,7 +203,7 @@ public static class NormsSearch
 
     private static IResult NotFound() => Result.Fail("not-found").ToProblem(StatusCodes.Status404NotFound);
 
-    // A page high in both lists comes first; one high in one list goes before one low in both. The best passage stands for its page,
+    // Each list gives a page 1 / (60 + its place): a page in both adds the two. The best passage stands for its page,
     // and a page the words found keeps their snippet. A list alone keeps its order.
     private static IEnumerable<NormRow> Fuse(List<NormRow> byText, List<NormRow> byMeaning)
     {

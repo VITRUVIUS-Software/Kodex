@@ -7,7 +7,7 @@ Russian version (primary): [INSTALL.ru.md](INSTALL.ru.md).
 ## Requirements
 
 - A Linux server with Docker Engine and Docker Compose v2 (the `docker compose` command). Windows or macOS with Docker Desktop works too.
-- 2 GB of memory, 2 cores. Disk for the database: about as much as the text of the documents (usually less than the files themselves).
+- 3 GB of memory (about 0.5 GB of it for the search-by-meaning model), 2 cores. Disk for the database: about as much as the text of the documents (usually less than the files themselves).
 - The document folder, reachable on the server. A network share must be mounted on the server **before** Docker starts. Kodex runs as uid 1654, not root: the folder and its files must be readable by any user (or by uid 1654).
 - Port 8080 free (another port is set in `.env`, see below).
 
@@ -146,6 +146,14 @@ If the document folder is not reachable (the network drive did not mount or drop
 sudo docker compose logs kodex
 ```
 
+## Search by meaning
+
+Kodex searches by meaning as well as by words: the query «сколько выдерживать образцы бетона перед испытанием» finds the page that says «кубы хранят в камере нормального твердения 28 суток». For this the pages are cut into passages of up to 1000 characters, and a model (multilingual-e5-small, which knows Russian and Kazakh) turns each passage into a set of numbers. The model is part of the Kodex image and runs on your server: the text of the documents is sent nowhere, and Kodex contacts nobody for it.
+
+The scan computes the passages: after reading the files and recognising the scans, it takes the documents not yet in search by meaning, one by one. The first scan after the update does the whole library and takes long: on 8 cores (Kodex takes half the server's cores) about 11 passages a second, so a library of 88 thousand pages (about 170 thousand passages) takes about 4 hours. Meanwhile "Scan now" waits, and search works: documents the scan has not reached yet are found by words. The "State" page shows the progress: "Поиск по смыслу: <document>, n из m документов", and the "Поиск по смыслу" tile how many documents are done. Stopping Kodex interrupts the work; the next scan goes on. After that a scan only takes new and changed files.
+
+The model adds about 0.5 GB to the service's memory (while it works; less at rest).
+
 ## Validity from Kodex VITRUVIUS
 
 Kodex can take the validity of norms from another instance, Kodex VITRUVIUS, where our administrators mark them. At start and then once a day it asks for the list of replaced and withdrawn documents and sets the status of its own documents with the same designation (exactly, the year included). A document without a designation is not matched. Above the text of such a document the date reads "по данным Kodex VITRUVIUS".
@@ -192,6 +200,14 @@ sudo docker compose pull && sudo docker compose up -d
 ```
 
 The database is updated by itself (the `migrate` step) before the new version starts.
+
+If `compose.yaml` was downloaded before search by meaning came (December 2026), its database is `image: postgres:17`. Change it to `pgvector/pgvector:pg17`: the same PostgreSQL 17 with the vector extension; the data stay as they are, nothing to move. Without the change the `migrate` step stops with `extension "vector" is not available`, and the new version does not start.
+
+```sh
+cd /opt/kodex
+sudo sed -i 's|image: postgres:17|image: pgvector/pgvector:pg17|' compose.yaml
+sudo docker compose pull && sudo docker compose up -d
+```
 
 ## Backup
 
