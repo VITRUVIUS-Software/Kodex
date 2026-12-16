@@ -7,7 +7,7 @@ Russian version (primary): [INSTALL.ru.md](INSTALL.ru.md).
 ## Requirements
 
 - A Linux server with Docker Engine and Docker Compose v2 (the `docker compose` command). Windows or macOS with Docker Desktop works too.
-- 3 GB of memory (about 0.5 GB of it for the search-by-meaning model), 2 cores. Disk for the database: about as much as the text of the documents (usually less than the files themselves).
+- 3 GB of memory (Kodex itself takes up to about 0.7 GB while the scan computes search by meaning, about 0.5 GB after it), 2 cores. Disk for the database: about as much as the text of the documents (usually less than the files themselves).
 - The document folder, reachable on the server. A network share must be mounted on the server **before** Docker starts. Kodex runs as uid 1654, not root: the folder and its files must be readable by any user (or by uid 1654).
 - Port 8080 free (another port is set in `.env`, see below).
 
@@ -150,9 +150,11 @@ sudo docker compose logs kodex
 
 Kodex searches by meaning as well as by words: the query «сколько выдерживать образцы бетона перед испытанием» finds the page that says «кубы хранят в камере нормального твердения 28 суток». For this the pages are cut into passages of up to 1000 characters, and a model (multilingual-e5-small, which knows Russian and Kazakh) turns each passage into a set of numbers. The model is part of the Kodex image and runs on your server: the text of the documents is sent nowhere, and Kodex contacts nobody for it.
 
-The scan computes the passages: after reading the files and recognising the scans, it takes the documents not yet in search by meaning, one by one. The first scan after the update does the whole library and takes long: on 8 cores (Kodex takes half the server's cores) about 11 passages a second, so a library of 88 thousand pages (about 170 thousand passages) takes about 4 hours. Meanwhile "Scan now" waits, and search works: documents the scan has not reached yet are found by words. The "State" page shows the progress: "Поиск по смыслу: <document>, n из m документов", and the "Поиск по смыслу" tile how many documents are done. Stopping Kodex interrupts the work; the next scan goes on. After that a scan only takes new and changed files.
+The scan computes the passages: after reading the files and recognising the scans, it takes the documents not yet in search by meaning, one by one. A scan spends at most 30 minutes on it and the next scan goes on, so new files are found by words no later than about 40 minutes after they appear (with scans every 10 minutes). The first pass after the update does the whole library and takes long: on 8 cores (Kodex takes half the server's cores) about 14 passages a second, so a library of 88 thousand pages (about 215 thousand passages) takes about 4 hours of work, over about 5½ hours of scans. On 2 cores (one for the model) it is about 3 times slower: count on about 13 hours of work. Meanwhile search works: documents the scan has not reached yet are found by words. The "State" page shows the progress: "Поиск по смыслу: <document>, n из m документов", and the "Поиск по смыслу" tile how many documents are done. Stopping Kodex interrupts the work; the next scan goes on. After that a scan only takes new and changed files.
 
-The model adds about 0.5 GB to the service's memory (while it works; less at rest).
+The passages and their vectors take room in the database: about 1 GB for 88 thousand pages (on top of about 0.6 GB for the pages' text).
+
+Kodex takes up to about 0.7 GB of memory while it computes passages, and keeps about 0.5 GB after (measured in the image: 0.6 GB at the peak, 0.5 GB at rest; without search by meaning about 0.1–0.2 GB).
 
 ## Validity from Kodex VITRUVIUS
 

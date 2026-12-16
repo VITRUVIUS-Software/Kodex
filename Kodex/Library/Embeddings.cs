@@ -10,10 +10,15 @@ namespace Kodex.Library;
 public sealed class Embeddings : IDisposable
 {
     /// <summary>What <see cref="Document.EmbeddingModel"/> says; a new name makes the next scan embed every document again.</summary>
-    public const string Model = "multilingual-e5-small-int8";
+    public const string Model = "multilingual-e5-small-int8-reduce-range";
     public const int Dimensions = 384;
     public const string ModelFile = "model.onnx";
     public const string VocabularyFile = "sentencepiece.bpe.model";
+    /// <summary>
+    /// How near a passage must be to a query to bring its page by meaning alone; a page the words found needs none. On the norms the
+    /// pages of a query that has them start at 0.86 (the 10th of 15 lab questions), queries about nothing end at 0.855 ("asdfgh qwerty").
+    /// </summary>
+    public const double Near = 0.86;
 
     private const int MaxTokens = 512;
     // XLM-R ids: its own four first, then SentencePiece's pieces one up (SentencePiece's <unk> 0 is XLM-R's 3).
@@ -46,8 +51,11 @@ public sealed class Embeddings : IDisposable
                 this.tokenizer = SentencePieceTokenizer.Create(stream, addBeginningOfSentence: false, addEndOfSentence: false);
             }
             // Half the cores: the organization's server does other work too. No memory arena: it would keep the largest batch's
-            // memory for good (about 1.1 GB against 0.3 GB) for about a third more speed.
+            // memory for good (about 1.1 GB against 0.3 GB) for about a third more speed. No spinning: waiting threads would hold
+            // the cores between batches, and requests starve.
             using var options = new Microsoft.ML.OnnxRuntime.SessionOptions { IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2), EnableCpuMemArena = false };
+            options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+            options.AddSessionConfigEntry("session.inter_op.allow_spinning", "0");
             this.session = new InferenceSession(model, options);
             this.typed = this.session.InputMetadata.ContainsKey("token_type_ids");
         }
@@ -60,10 +68,14 @@ public sealed class Embeddings : IDisposable
     }
 
     /// <summary>A stand-in for the model, for tests: it gets the texts without the e5 prefixes.</summary>
-    internal Embeddings(Func<IReadOnlyList<string>, float[][]> standIn)
+    internal Embeddings(Func<IReadOnlyList<string>, float[][]> standIn, double nearness)
     {
         this.standIn = standIn;
+        this.Nearness = nearness;
     }
+
+    /// <summary><see cref="Near"/>; a stand-in has its own, its texts are near in other ways.</summary>
+    public double Nearness { get; } = Near;
 
     public bool Available => this.session is not null || this.standIn is not null;
 

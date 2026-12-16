@@ -18,7 +18,7 @@ public sealed class EmbeddingsTests
     // No-break space, №, —, ≥, ±, °C, ², «»: SentencePiece normalizes them before cutting.
     private static readonly int[] SignsIds = [0, 438, 190, 292, 75732, 9296, 6, 220884, 714, 1435, 23895, 440, 808, 2203, 387, 6, 38405, 116, 16207, 441, 4, 143862, 106, 3204, 304, 4, 94, 1709, 167, 2];
 
-    // The image has the int8 model; against the original's vectors it measured 0.9953 to 0.9971 (fp32: 1.0000).
+    // The image has the int8 model with reduced range; against the original's vectors it measured 0.9949 to 0.9971 (fp32: 1.0000).
     private const double MinCosine = 0.99;
 
     public static TheoryData<int> Texts => [0, 1, 2, 3];

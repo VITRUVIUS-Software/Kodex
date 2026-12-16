@@ -16,8 +16,8 @@ public static class Meaning
         ["сберегают"] = "выдерживать",
     };
 
-    /// <summary>The service's model replaced by this one, for search and for the scan.</summary>
-    public static Embeddings Embeddings() => new(Of);
+    /// <summary>The service's model replaced by this one, for search and for the scan; <paramref name="nearness"/> as <see cref="Library.Embeddings.Nearness"/>.</summary>
+    public static Embeddings Embeddings(double nearness = 0) => new(Of, nearness);
 
     public static float[][] Of(IReadOnlyList<string> texts) => texts.Select(Vector).ToArray();
 

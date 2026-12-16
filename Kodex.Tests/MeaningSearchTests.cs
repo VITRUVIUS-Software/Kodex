@@ -61,6 +61,21 @@ public sealed class MeaningSearchTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_page_found_by_meaning_alone_must_be_near()
+    {
+        await this.library.DisposeAsync();
+        this.library = await LibraryApp.StartAsync(this.database, anonymousRead: true, services => services.AddSingleton(Meaning.Embeddings(nearness: 0.5)));
+        // To "выдерживать образцы" the first is 0.71 near, the second 0; to "кровли" the second is 0.45 near.
+        var near = this.Folder.Add(LibraryFolder.Sp, 10, 91, "СП РК 79.91-1-2077", "Бетоны", "091.docx", LibraryFolder.Docx(["Кубы хранят в камере"]));
+        var far = this.Folder.Add(LibraryFolder.Sp, 10, 92, "СП РК 79.92-1-2077", "Кровли", "092.docx", LibraryFolder.Docx(["Уклон кровли из рулонных материалов"]));
+        await this.ScanAsync();
+
+        Assert.Equal([await this.library.IdOf(near)], (await this.library.SearchAsync("выдерживать образцы")).Select(h => h!["documentId"]!.GetValue<string>()));
+        // The words found it: no nearness asked.
+        Assert.Equal([await this.library.IdOf(far)], (await this.library.SearchAsync("кровли")).Select(h => h!["documentId"]!.GetValue<string>()));
+    }
+
+    [Fact]
     public async Task A_designation_still_comes_first()
     {
         var wanted = this.Folder.Add(LibraryFolder.Sp, 10, 21, "СП РК 79.21-1-2077", "Нужный", "021.docx", LibraryFolder.Docx(["Совсем другой текст"]));
@@ -160,7 +175,7 @@ public sealed class MeaningSearchTests : IAsyncLifetime
     public async Task A_failing_model_leaves_the_search_by_words()
     {
         await this.library.DisposeAsync();
-        this.library = await LibraryApp.StartAsync(this.database, anonymousRead: true, services => services.AddSingleton(new Embeddings(_ => throw new InvalidOperationException("the model failed"))));
+        this.library = await LibraryApp.StartAsync(this.database, anonymousRead: true, services => services.AddSingleton(new Embeddings(_ => throw new InvalidOperationException("the model failed"), 0)));
         var wanted = this.Folder.Add(LibraryFolder.Sp, 10, 71, "СП РК 79.71-1-2077", "Первый", "071.docx", LibraryFolder.Docx(["Кубы хранят в камере"]));
         this.Folder.Seal();
         Assert.Null((await this.library.ScanAsync(scanner => scanner.CanEmbed = () => false)).Error);

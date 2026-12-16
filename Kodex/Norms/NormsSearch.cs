@@ -12,7 +12,7 @@ namespace Kodex.Norms;
 public sealed record NormHit(Id DocumentId, string? Designation, string Title, string Section, int? Page, string Snippet, string Validity, string? ReplacedBy, bool ValiditySynced, bool Ocr);
 
 /// <summary>Row as the database returns it; the id is mapped to <see cref="Id"/> afterwards.</summary>
-internal sealed record NormRow(Guid DocumentId, string? Designation, string Title, string Section, int? Page, string Snippet, string Validity, string? ReplacedBy, bool ValiditySynced, bool Ocr);
+internal sealed record NormRow(Guid DocumentId, string? Designation, string Title, string Section, int? Page, string Snippet, string Validity, string? ReplacedBy, bool ValiditySynced, bool Ocr, double Distance);
 
 internal sealed record SectionRow(string Section, int Count);
 
@@ -64,7 +64,8 @@ public static class NormsSearch
 
         var byDesignation = !byKey ? [] : await database.Database.SqlQuery<NormRow>($"""
             select d.id as document_id, d.designation as designation, d.title as title, d.section as section,
-                   1 as page, d.title as snippet, d.validity as validity, d.replaced_by as replaced_by, d.validity_synced as validity_synced, coalesce(d.ocr = 'done', false) as ocr
+                   1 as page, d.title as snippet, d.validity as validity, d.replaced_by as replaced_by, d.validity_synced as validity_synced, coalesce(d.ocr = 'done', false) as ocr,
+                   0::float8 as distance
             from kodex.documents d
             where d.status = 'indexed' and (d.designation_key like {prefix} or d.designation_key like {inner})
               and ({anyPack} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = d.id))
@@ -78,7 +79,8 @@ public static class NormsSearch
             select d.id as document_id, d.designation as designation, d.title as title, d.section as section,
                    p.number as page,
                    ts_headline('russian', p.text, p.query, 'MaxWords=40, MinWords=15, MaxFragments=1, StartSel=' || {Start} || ', StopSel=' || {Stop}) as snippet,
-                   d.validity as validity, d.replaced_by as replaced_by, d.validity_synced as validity_synced, coalesce(d.ocr = 'done', false) as ocr
+                   d.validity as validity, d.replaced_by as replaced_by, d.validity_synced as validity_synced, coalesce(d.ocr = 'done', false) as ocr,
+                   0::float8 as distance
             from (
                 select p.document_id, p.number, p.text, q.query, ts_rank(p.search, q.query) as rank
                 from kodex.pages p
@@ -120,7 +122,8 @@ public static class NormsSearch
                     )
                     select d.id as document_id, d.designation as designation, d.title as title, d.section as section,
                            n.page as page, n.text as snippet,
-                           d.validity as validity, d.replaced_by as replaced_by, d.validity_synced as validity_synced, coalesce(d.ocr = 'done', false) as ocr
+                           d.validity as validity, d.replaced_by as replaced_by, d.validity_synced as validity_synced, coalesce(d.ocr = 'done', false) as ocr,
+                           n.distance as distance
                     from nearest n
                     join kodex.documents d on d.id = n.document_id
                     order by n.distance
@@ -135,7 +138,7 @@ public static class NormsSearch
             }
         }
 
-        return Results.Json(byDesignation.Concat(Fuse(byText, byMeaning)).Take(take).Select(row => new NormHit(new Id(row.DocumentId), row.Designation, row.Title, row.Section, row.Page, Cut(row.Snippet), row.Validity, row.ReplacedBy, row.ValiditySynced, row.Ocr)));
+        return Results.Json(byDesignation.Concat(Fuse(byText, byMeaning, 1 - embeddings.Nearness)).Take(take).Select(row => new NormHit(new Id(row.DocumentId), row.Designation, row.Title, row.Section, row.Page, Cut(row.Snippet), row.Validity, row.ReplacedBy, row.ValiditySynced, row.Ocr)));
     }
 
     /// <summary>
@@ -215,8 +218,9 @@ public static class NormsSearch
     private static IResult NotFound() => Result.Fail("not-found").ToProblem(StatusCodes.Status404NotFound);
 
     // Each list gives a page 1 / (60 + its place): a page in both adds the two. The best passage stands for its page,
-    // and a page the words found keeps their snippet. A list alone keeps its order.
-    private static IEnumerable<NormRow> Fuse(List<NormRow> byText, List<NormRow> byMeaning)
+    // and a page the words found keeps their snippet. A list alone keeps its order. A page by meaning alone comes only if it is near:
+    // the nearest pages of a query the norms do not answer are noise (their places still count for the pages the words found).
+    private static IEnumerable<NormRow> Fuse(List<NormRow> byText, List<NormRow> byMeaning, double farthest)
     {
         var score = new Dictionary<(Guid, int?), double>();
         foreach (var list in new[] { byText, byMeaning.DistinctBy(r => (r.DocumentId, r.Page)).ToList() })
@@ -227,7 +231,7 @@ public static class NormsSearch
                 score[key] = score.GetValueOrDefault(key) + 1.0 / (Fusion + rank + 1);
             }
         }
-        return byText.Concat(byMeaning).DistinctBy(r => (r.DocumentId, r.Page)).OrderByDescending(r => score[(r.DocumentId, r.Page)]);
+        return byText.Concat(byMeaning.Where(r => r.Distance <= farthest)).DistinctBy(r => (r.DocumentId, r.Page)).OrderByDescending(r => score[(r.DocumentId, r.Page)]);
     }
 
     private static string Cut(string text)

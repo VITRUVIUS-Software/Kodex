@@ -980,7 +980,7 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task Scan_EmbedsInBatchesOf16()
+    public async Task Scan_EmbedsInBatchesOf4()
     {
         this.folder.AddUnlisted("a.html", LibraryFolder.Html(Enumerable.Range(1, 40).Select(n => $"Абзац {n} " + string.Join(" ", Enumerable.Repeat("текст", 150)))));
         var batches = new List<int>();
@@ -993,7 +993,7 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
 
         var document = Assert.Single(await this.DocumentsAsync());
         Assert.True(batches.Count > 1);
-        Assert.All(batches, b => Assert.InRange(b, 1, 16));
+        Assert.All(batches, b => Assert.InRange(b, 1, 4));
         Assert.Equal(batches.Sum(), await this.PassagesAsync(document));
     }
 

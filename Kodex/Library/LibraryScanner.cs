@@ -16,7 +16,8 @@ public sealed class LibraryScanner
     public const string Unavailable = "library-unavailable";
 
     private const int PagesPerStatement = 100;
-    private const int PassagesPerBatch = 16;
+    // The model's memory grows with the batch: 16 passages of 512 tokens took 1.1 GB at the peak, 4 take 0.5 GB, and are no slower.
+    private const int PassagesPerBatch = 4;
     // The third phase gives way after this long, between documents: the next scan reads new files and goes on (the timer's default is 10 minutes).
     internal static readonly TimeSpan EmbeddingBudget = TimeSpan.FromMinutes(30);
     private const int MaxArchiveEntries = 1000;
@@ -280,16 +281,20 @@ public sealed class LibraryScanner
         var pages = await this.database.Set<Page>().AsNoTracking().Where(p => p.DocumentId == document).OrderBy(p => p.Number)
             .Select(p => new { p.Number, p.Text }).ToListAsync(cancellationToken);
         var passages = pages.SelectMany(p => Passages.Split(p.Text).Select((text, i) => new Passage { DocumentId = document, Page = p.Number, Number = i + 1, Text = text })).ToList();
-        for (var from = 0; from < passages.Count; from += PassagesPerBatch)
+        // On a thread of its own: the model holds it for seconds a batch, and requests need the pool's threads.
+        await Task.Factory.StartNew(() =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var batch = passages.Skip(from).Take(PassagesPerBatch).ToList();
-            var vectors = this.Embed(batch.Select(p => p.Text).ToList());
-            for (var i = 0; i < batch.Count; i++)
+            for (var from = 0; from < passages.Count; from += PassagesPerBatch)
             {
-                batch[i].Embedding = new Vector(vectors[i]);
+                cancellationToken.ThrowIfCancellationRequested();
+                var batch = passages.Skip(from).Take(PassagesPerBatch).ToList();
+                var vectors = this.Embed(batch.Select(p => p.Text).ToList());
+                for (var i = 0; i < batch.Count; i++)
+                {
+                    batch[i].Embedding = new Vector(vectors[i]);
+                }
             }
-        }
+        }, cancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         await using var transaction = await this.database.Database.BeginTransactionAsync(cancellationToken);
         await this.database.Database.ExecuteSqlRawAsync(
             "delete from kodex.passages where document_id = @document",
