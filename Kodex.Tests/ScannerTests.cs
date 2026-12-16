@@ -5,6 +5,7 @@ using Kodex.Tests.Testing;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Kodex.Tests;
 
@@ -1149,5 +1150,44 @@ public sealed class ScannerTests : IAsyncLifetime, IDisposable
         Assert.Equal(Document.Missing, gone.Status);
         Assert.Null(gone.EmbeddingModel);
         Assert.Equal(0, await this.PassagesAsync(gone));
+    }
+
+    [Fact]
+    public async Task Scan_Embedding_GivesWayAfterItsBudget_AndTheNextScanGoesOn()
+    {
+        this.folder.AddUnlisted("a.pdf", LibraryFolder.Pdf("Some text of a building norm"));
+        this.folder.AddUnlisted("b.pdf", LibraryFolder.Pdf("Other text of a building norm"));
+        this.folder.AddUnlisted("c.pdf", LibraryFolder.Pdf("Third text of a building norm"));
+        var clock = new Clock();
+        await using var app = this.database.App(services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock)), new() { ["Kodex:Library"] = this.folder.Path });
+        var calls = 0;
+        async Task<ScanSummary> ScanAsync()
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            var scanner = scope.ServiceProvider.GetRequiredService<LibraryScanner>();
+            scanner.CanRecognize = () => false;
+            scanner.CanEmbed = () => true;
+            scanner.Embed = texts =>
+            {
+                // Each document takes 20 minutes: the second ends past the budget, and a document is never cut.
+                calls++;
+                clock.Now += TimeSpan.FromMinutes(20);
+                return Meaning.Of(texts);
+            };
+            return await scanner.RunAsync(TestContext.Current.CancellationToken);
+        }
+
+        var first = await ScanAsync();
+        var second = await ScanAsync();
+
+        Assert.Equal((2, 1, 3), (first.Embedded, second.Embedded, calls));
+        Assert.All(await this.DocumentsAsync(), d => Assert.Equal(Embeddings.Model, d.EmbeddingModel));
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => this.Now;
     }
 }

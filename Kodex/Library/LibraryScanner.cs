@@ -17,6 +17,8 @@ public sealed class LibraryScanner
 
     private const int PagesPerStatement = 100;
     private const int PassagesPerBatch = 16;
+    // The third phase gives way after this long, between documents: the next scan reads new files and goes on (the timer's default is 10 minutes).
+    internal static readonly TimeSpan EmbeddingBudget = TimeSpan.FromMinutes(30);
     private const int MaxArchiveEntries = 1000;
     internal const long MaxArchiveBytes = 200_000_000;
 
@@ -237,12 +239,18 @@ public sealed class LibraryScanner
         }
         documents = documents.OrderBy(d => d.Path, StringComparer.Ordinal).ThenBy(d => d.Entry, StringComparer.Ordinal).ToList();
         var embedded = 0;
+        var started = this.time.GetUtcNow();
         this.state.Embedding = true;
         try
         {
             for (var n = 0; n < documents.Count; n++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (this.time.GetUtcNow() - started >= EmbeddingBudget)
+                {
+                    this.logger.LogInformation("{Count} documents are left to embed; the next scan goes on", documents.Count - n);
+                    break;
+                }
                 var document = documents[n];
                 this.state.Current = document.Entry is null ? document.Path : $"{document.Path}/{document.Entry}";
                 (this.state.Page, this.state.Pages) = (n + 1, documents.Count);

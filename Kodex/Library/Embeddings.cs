@@ -26,9 +26,12 @@ public sealed class Embeddings : IDisposable
     private readonly SentencePieceTokenizer? tokenizer;
     private readonly bool typed;
     private readonly Func<IReadOnlyList<string>, float[][]>? standIn;
+    // Runs share the session; disposing waits for the one under way (a manual scan nobody awaits may still run at shutdown).
+    private readonly ReaderWriterLockSlim gate = new();
+    private bool disposed;
 
     /// <summary>Loads <see cref="ModelFile"/> and <see cref="VocabularyFile"/> from <paramref name="folder"/>, if they are there.</summary>
-    public Embeddings(string folder)
+    public Embeddings(string folder, ILogger<Embeddings> logger)
     {
         var model = Path.Combine(folder, ModelFile);
         var vocabulary = Path.Combine(folder, VocabularyFile);
@@ -36,15 +39,24 @@ public sealed class Embeddings : IDisposable
         {
             return;
         }
-        using (var stream = File.OpenRead(vocabulary))
+        try
         {
-            this.tokenizer = SentencePieceTokenizer.Create(stream, addBeginningOfSentence: false, addEndOfSentence: false);
+            using (var stream = File.OpenRead(vocabulary))
+            {
+                this.tokenizer = SentencePieceTokenizer.Create(stream, addBeginningOfSentence: false, addEndOfSentence: false);
+            }
+            // Half the cores: the organization's server does other work too. No memory arena: it would keep the largest batch's
+            // memory for good (about 1.1 GB against 0.3 GB) for about a third more speed.
+            using var options = new Microsoft.ML.OnnxRuntime.SessionOptions { IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2), EnableCpuMemArena = false };
+            this.session = new InferenceSession(model, options);
+            this.typed = this.session.InputMetadata.ContainsKey("token_type_ids");
         }
-        // Half the cores: the organization's server does other work too. No memory arena: it would keep the largest batch's
-        // memory for good (about 1.1 GB against 0.3 GB) for about a third more speed.
-        using var options = new Microsoft.ML.OnnxRuntime.SessionOptions { IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2), EnableCpuMemArena = false };
-        this.session = new InferenceSession(model, options);
-        this.typed = this.session.InputMetadata.ContainsKey("token_type_ids");
+        catch (Exception e)
+        {
+            // A damaged or foreign file must not take search and the scan down with it: they go on by words.
+            logger.LogError(e, "The model in {Folder} could not be loaded; search is by words only", folder);
+            this.session = null;
+        }
     }
 
     /// <summary>A stand-in for the model, for tests: it gets the texts without the e5 prefixes.</summary>
@@ -77,6 +89,20 @@ public sealed class Embeddings : IDisposable
         {
             throw new InvalidOperationException("The model is not available.");
         }
+        this.gate.EnterReadLock();
+        try
+        {
+            ObjectDisposedException.ThrowIf(this.disposed, this);
+            return this.Run(this.session, texts);
+        }
+        finally
+        {
+            this.gate.ExitReadLock();
+        }
+    }
+
+    private float[][] Run(InferenceSession session, IReadOnlyList<string> texts)
+    {
         var ids = texts.Select(this.Ids).ToList();
         var length = ids.Max(i => i.Length);
         var tokens = new long[texts.Count * length];
@@ -100,7 +126,7 @@ public sealed class Embeddings : IDisposable
             inputs["token_type_ids"] = typeValue;
         }
         using var run = new RunOptions();
-        using var outputs = this.session.Run(run, inputs, ["last_hidden_state"]);
+        using var outputs = session.Run(run, inputs, ["last_hidden_state"]);
         var hidden = outputs[0].GetTensorDataAsSpan<float>();
         var vectors = new float[texts.Count][];
         for (var row = 0; row < texts.Count; row++)
@@ -127,6 +153,15 @@ public sealed class Embeddings : IDisposable
 
     public void Dispose()
     {
-        this.session?.Dispose();
+        this.gate.EnterWriteLock();
+        try
+        {
+            this.disposed = true;
+            this.session?.Dispose();
+        }
+        finally
+        {
+            this.gate.ExitWriteLock();
+        }
     }
 }

@@ -21,6 +21,8 @@ TEXTS = [
     "Образцы бетона хранят в камере нормального твердения 28 суток.",
     "Бетон үлгілерін қалыпты қатаю камерасында сақтау мерзімі өңделеді.",
     "СП РК 5.03-107-2013, п. 4.2",
+    # Signs of the norms that SentencePiece normalizes (NFKC): no-break space, №, —, ≥, ±, °C, ², «».
+    "№\u00a05 — прочность ≥ 25 МПа при t = 20 ± 2 °C, площадь 1 м², «А»",
 ]
 
 tokenizer = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
