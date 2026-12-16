@@ -34,7 +34,7 @@ public static class NormsSearch
     /// <paramref name="pack"/>, <paramref name="section"/> and <paramref name="document"/> narrow the search; a pack the caller
     /// cannot see and a document gone from the library are not found.
     /// </summary>
-    public static async Task<IResult> HandleAsync(string? q, int? limit, string? pack, string? section, string? document, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, Embeddings embeddings, CancellationToken cancellationToken)
+    public static async Task<IResult> HandleAsync(string? q, int? limit, string? pack, string? section, string? document, ClaimsPrincipal user, KodexDbContext database, Organizations organizations, Embeddings embeddings, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var query = q?.Trim() ?? "";
         if (query.Length is 0 or > MaxQuery)
@@ -95,33 +95,44 @@ public static class NormsSearch
             order by p.rank desc
             """).ToListAsync(cancellationToken);
         var byMeaning = new List<NormRow>();
-        if (embeddings.Available)
+        // A query that names a document wants that document: the nearest pages of others would only crowd it out.
+        if (embeddings.Available && byDesignation.Count == 0)
         {
-            var vector = new Vector(embeddings.Query(query));
-            // Filters are applied while the index is walked, not after its first matches: otherwise a narrow filter finds next to nothing.
-            await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-            await database.Database.ExecuteSqlRawAsync("set local hnsw.iterative_scan = relaxed_order", cancellationToken);
-            // The snippet is the passage: the words did not find it, so there is nothing to mark.
-            byMeaning = await database.Database.SqlQuery<NormRow>($"""
-                with nearest as materialized (
-                    select s.document_id, s.page, s.text, s.embedding <=> {vector} as distance
-                    from kodex.passages s
-                    join kodex.documents d on d.id = s.document_id
-                    where d.status = 'indexed'
-                      and ({anyPack} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = d.id))
-                      and ({anySection} or d.section = {inSection})
-                      and ({anyDocument} or d.id = {documentId})
-                    order by s.embedding <=> {vector}
-                    limit {ListLength}
-                )
-                select d.id as document_id, d.designation as designation, d.title as title, d.section as section,
-                       n.page as page, n.text as snippet,
-                       d.validity as validity, d.replaced_by as replaced_by, d.validity_synced as validity_synced, coalesce(d.ocr = 'done', false) as ocr
-                from nearest n
-                join kodex.documents d on d.id = n.document_id
-                order by n.distance
-                """).ToListAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            try
+            {
+                var vector = new Vector(embeddings.Query(query));
+                // Filters are applied while the index is walked, not after its first matches: otherwise a narrow filter finds next to nothing.
+                await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+                await database.Database.ExecuteSqlRawAsync("set local hnsw.iterative_scan = relaxed_order", cancellationToken);
+                // Only passages of this model: a query vector is not comparable with another model's. The snippet is the passage:
+                // the words did not find it, so there is nothing to mark.
+                byMeaning = await database.Database.SqlQuery<NormRow>($"""
+                    with nearest as materialized (
+                        select s.document_id, s.page, s.text, s.embedding <=> {vector} as distance
+                        from kodex.passages s
+                        join kodex.documents d on d.id = s.document_id
+                        where d.status = 'indexed' and d.embedding_model = {Embeddings.Model}
+                          and ({anyPack} or exists (select 1 from kodex.pack_documents e where e.pack_id = {packId} and e.document_id = d.id))
+                          and ({anySection} or d.section = {inSection})
+                          and ({anyDocument} or d.id = {documentId})
+                        order by s.embedding <=> {vector}
+                        limit {ListLength}
+                    )
+                    select d.id as document_id, d.designation as designation, d.title as title, d.section as section,
+                           n.page as page, n.text as snippet,
+                           d.validity as validity, d.replaced_by as replaced_by, d.validity_synced as validity_synced, coalesce(d.ocr = 'done', false) as ocr
+                    from nearest n
+                    join kodex.documents d on d.id = n.document_id
+                    order by n.distance
+                    """).ToListAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // The model or pgvector failed (an older pgvector has no iterative scan): the words still answer.
+                loggers.CreateLogger(typeof(NormsSearch).FullName!).LogWarning(e, "Search by meaning failed; the hits are by words only");
+                byMeaning = [];
+            }
         }
 
         return Results.Json(byDesignation.Concat(Fuse(byText, byMeaning)).Take(take).Select(row => new NormHit(new Id(row.DocumentId), row.Designation, row.Title, row.Section, row.Page, Cut(row.Snippet), row.Validity, row.ReplacedBy, row.ValiditySynced, row.Ocr)));

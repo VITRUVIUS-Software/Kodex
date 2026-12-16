@@ -74,6 +74,22 @@ public sealed class MeaningSearchTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_designation_query_brings_no_meaning_hits()
+    {
+        var wanted = this.Folder.Add(LibraryFolder.Sp, 10, 91, "СП РК 79.91-1-2077", "Нужный", "091.docx", LibraryFolder.Docx(["Совсем другой текст"]));
+        // Near the query in meaning (its words), but it does not name it.
+        this.Folder.Add(LibraryFolder.Sp, 10, 92, "СП РК 80.92-1-2077", "Другой", "092.docx", LibraryFolder.Docx(["сп рк кубы"]));
+        await this.ScanAsync();
+
+        var byDesignation = await this.library.SearchAsync("СП РК 79.91-1-2077");
+        var byWords = await this.library.SearchAsync("сп рк образцы");
+
+        var id = await this.library.IdOf(wanted);
+        Assert.All(byDesignation, h => Assert.Equal(id, h!["documentId"]!.GetValue<string>()));
+        Assert.Contains(byWords, h => h!["title"]!.GetValue<string>() == "Другой");
+    }
+
+    [Fact]
     public async Task Filters_narrow_the_meaning_hits_too()
     {
         var concrete = this.Folder.Add(LibraryFolder.Sp, 10, 31, "СП РК 79.31-1-2077", "Первый", "031.docx", LibraryFolder.Docx(["Кубы хранят в камере"]));
@@ -122,6 +138,59 @@ public sealed class MeaningSearchTests : IAsyncLifetime
         Assert.Equal(1, state["counts"]!["embedded"]!.GetValue<int>());
         Assert.Equal(2, state["counts"]!["indexed"]!.GetValue<int>());
         Assert.False(state["scan"]!["embedding"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Passages_of_another_model_are_not_searched()
+    {
+        var wanted = this.Folder.Add(LibraryFolder.Sp, 10, 61, "СП РК 79.61-1-2077", "Первый", "061.docx", LibraryFolder.Docx(["Кубы хранят в камере"]));
+        var old = this.Folder.Add(LibraryFolder.Sp, 10, 62, "СП РК 79.62-1-2077", "Второй", "062.docx", LibraryFolder.Docx(["Кубы хранят на складе"]));
+        await this.ScanAsync();
+        // Its passages are still there: the model changed and the scan has not reached it yet.
+        await this.library.ExecuteAsync($"update kodex.documents set embedding_model = 'multilingual-e5-tiny' where sha256 = '{old}'");
+
+        var hits = await this.library.SearchAsync("выдерживать образцы");
+
+        Assert.Equal([await this.library.IdOf(wanted)], hits.Select(h => h!["documentId"]!.GetValue<string>()));
+        // By words it is still found, first.
+        Assert.Equal(await this.library.IdOf(old), (await this.library.SearchAsync("складе"))[0]!["documentId"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_failing_model_leaves_the_search_by_words()
+    {
+        await this.library.DisposeAsync();
+        this.library = await LibraryApp.StartAsync(this.database, anonymousRead: true, services => services.AddSingleton(new Embeddings(_ => throw new InvalidOperationException("the model failed"))));
+        var wanted = this.Folder.Add(LibraryFolder.Sp, 10, 71, "СП РК 79.71-1-2077", "Первый", "071.docx", LibraryFolder.Docx(["Кубы хранят в камере"]));
+        this.Folder.Seal();
+        Assert.Null((await this.library.ScanAsync(scanner => scanner.CanEmbed = () => false)).Error);
+
+        var hits = await this.library.SearchAsync("камере");
+
+        Assert.Equal(await this.library.IdOf(wanted), Assert.Single(hits)!["documentId"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_model_that_does_not_load_leaves_search_and_scan_by_words()
+    {
+        var broken = Directory.CreateTempSubdirectory("kodex-model-");
+        try
+        {
+            File.WriteAllText(Path.Combine(broken.FullName, Embeddings.ModelFile), "not a model");
+            File.WriteAllText(Path.Combine(broken.FullName, Embeddings.VocabularyFile), "not a vocabulary");
+            await this.library.DisposeAsync();
+            this.library = await LibraryApp.StartAsync(this.database, anonymousRead: true, settings: new() { ["Kodex:Embeddings:Path"] = broken.FullName });
+            var wanted = this.Folder.Add(LibraryFolder.Sp, 10, 81, "СП РК 79.81-1-2077", "Первый", "081.docx", LibraryFolder.Docx(["Кубы хранят в камере"]));
+            await this.ScanAsync();
+
+            Assert.False(this.library.App.Services.GetRequiredService<Embeddings>().Available);
+            Assert.Equal(await this.library.IdOf(wanted), Assert.Single(await this.library.SearchAsync("камере"))!["documentId"]!.GetValue<string>());
+            Assert.Equal(0L, await this.database.QueryAsync<long>("select count(*) from kodex.passages"));
+        }
+        finally
+        {
+            broken.Delete(true);
+        }
     }
 
     private async Task<JsonArray> ReadAsync(string path)

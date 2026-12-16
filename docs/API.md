@@ -93,6 +93,7 @@ Answer: an array of hits, at most `limit`. First the documents whose designation
 - By words: pages that contain them (Russian stemming; PostgreSQL web search syntax: `"phrase"`, `-word`, `or`), the 50 best.
 - By meaning: the 50 passages (parts of a page up to 1000 characters) nearest to the query in a local model (multilingual-e5-small, Russian and Kazakh, run inside Kodex: nothing leaves the server), the best passage standing for its page. A query in one's own words finds a page that says it otherwise. There is no threshold: a query about nothing in the library still gets the nearest pages.
 - The two lists are merged by their places in them (reciprocal rank fusion): a page high in both comes first. A page found by words has a `snippet` with the hits marked; a page found by meaning alone has its passage as the `snippet`, nothing marked.
+- A query that finds documents by designation gets no hits by meaning: it names what it wants, and the answer is as without search by meaning.
 - A document is found by meaning once the scan has embedded it (`counts.embedded` in `GET /api/admin/state`); until then, and when the image has no model files, by words only. `GET /api/norms/sections` counts the documents found by designation and words, not by meaning.
 
 ```json
