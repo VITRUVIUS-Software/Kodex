@@ -7,7 +7,7 @@ Russian version (primary): [INSTALL.ru.md](INSTALL.ru.md).
 ## Requirements
 
 - A Linux server with Docker Engine and Docker Compose v2 (the `docker compose` command). Windows or macOS with Docker Desktop works too.
-- 3 GB of memory (Kodex itself takes up to about 0.7 GB while the scan computes search by meaning, about 0.5 GB after it), 2 cores. Disk for the database: about as much as the text of the documents (usually less than the files themselves).
+- 3 GB of memory (Kodex itself takes up to about 0.7 GB while the scan computes search by meaning, about 0.5 GB after it), 2 cores. Disk for the database: about as much as the text of the documents (usually less than the files themselves), plus about 1 GB per 90 thousand pages for search by meaning.
 - The document folder, reachable on the server. A network share must be mounted on the server **before** Docker starts. Kodex runs as uid 1654, not root: the folder and its files must be readable by any user (or by uid 1654).
 - Port 8080 free (another port is set in `.env`, see below).
 
